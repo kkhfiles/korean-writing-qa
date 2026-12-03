@@ -81,7 +81,7 @@ class PhraseTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_a_unique_part_picks_the_finding(self) -> None:
-        _, fx = judge._pick_fix(self.doc, 3, "RTCA")
+        _, fx, _ = judge._pick_fix(self.doc, 3, "RTCA")
         self.assertTrue(str(fx["phrase"]).startswith("[RTCA FTP1055]"))
 
     def test_an_ambiguous_part_is_refused_with_the_choices(self) -> None:
@@ -91,7 +91,7 @@ class PhraseTests(unittest.TestCase):
         self.assertIn("FTP1055 주제 문서", str(e.exception))
 
     def test_an_exact_phrase_wins(self) -> None:
-        _, fx = judge._pick_fix(self.doc, 3, "FTP1055 주제 문서")
+        _, fx, _ = judge._pick_fix(self.doc, 3, "FTP1055 주제 문서")
         self.assertEqual("FTP1055 주제 문서", fx["phrase"])
 
 

@@ -1024,10 +1024,22 @@ def show_open_fixes(path: Path) -> int:
     return len(left)
 
 
-def _pick_fix(path: Path, n: int, phrase: str | None) -> tuple[list[str], dict]:
-    """그 줄의 열린 고칠 지적 하나 — 둘 이상이면 표현으로 고른다. 못 고르면 ValueError."""
+def _pick_fix(path: Path, n: int, phrase: str | None) -> tuple[list[str], dict, int]:
+    """그 줄의 열린 고칠 지적 하나와 그 줄 번호 — 둘 이상이면 표현으로 고른다. 못 고르면 ValueError.
+
+    그 줄에 지적이 없어도 --phrase 가 문서 전체에서 지적 하나로만 맞으면 그 줄로 본다 — 사본을 다시 뽑거나
+    앞줄을 고치면 줄 번호가 밀려 닫기가 거듭 빗나갔다(2026-12-03 발표 덱 세션에서 열 번 넘게).
+    """
     lines = read_doc(path).splitlines()
-    mine = [fx for m, fx in coverage.open_fixes(coverage.doc_key(path), lines, LOG) if m == n]
+    every = coverage.open_fixes(coverage.doc_key(path), lines, LOG)
+    mine = [fx for m, fx in every if m == n]
+    if not mine and phrase:
+        hits = [(m, fx) for m, fx in every if str(fx.get("phrase") or "") == phrase] \
+            or [(m, fx) for m, fx in every if phrase in str(fx.get("phrase") or "")]
+        if len({m for m, _ in hits}) == 1 and len(hits) == 1:
+            moved = hits[0][0]
+            print(f"  {n}행에는 없고 {moved}행에서 「{phrase}」 지적을 찾음", file=sys.stderr)
+            n, mine = moved, [hits[0][1]]
     if not mine:
         raise ValueError(f"{n}행에는 처리 안 된 고칠 지적이 없습니다 — --fixes 로 줄 번호를 확인합니다")
     if phrase:
@@ -1042,7 +1054,7 @@ def _pick_fix(path: Path, n: int, phrase: str | None) -> tuple[list[str], dict]:
     if len(mine) > 1:
         raise ValueError(f"{n}행에 고칠 지적이 {len(mine)}건입니다 — --phrase 로 하나를 고릅니다: "
                          + " · ".join(f"「{fx.get('phrase')}」" for fx in mine))
-    return lines, mine[0]
+    return lines, mine[0], n
 
 
 def _close_fix(path: Path, lines: list[str], n: int, fx: dict, extra: dict) -> None:
@@ -1071,7 +1083,7 @@ def dismiss(path: Path, n: int, reason: str, note: str, phrase: str | None = Non
     note = note.strip()
     if len(note) < NOTE_MIN:
         raise ValueError(f"--note 에 근거를 적습니다 — {REASONS[reason]}")
-    lines, fx = _pick_fix(path, n, phrase)
+    lines, fx, n = _pick_fix(path, n, phrase)
     intent = INTENT_ONLY in str(fx.get("category") or "")
     if reason == "지시반영":
         if not intent:
@@ -1099,7 +1111,7 @@ def escalate(path: Path, n: int, note: str, phrase: str | None = None) -> str:
     note = note.strip()
     if len(note) < NOTE_MIN:
         raise ValueError("--note 에 세션이 정할 수 없는 까닭을 적습니다(무엇을 누가 확인해야 하는지)")
-    lines, fx = _pick_fix(path, n, phrase)
+    lines, fx, n = _pick_fix(path, n, phrase)
     why = "; ".join(x for x in (str(fx.get("why") or ""), f"세션이 올림: {note}") if x)
     _close_fix(path, lines, n, fx, {"reason": "사람확인", "escalate": True, "note": note, "why": why})
     return str(fx.get("phrase"))

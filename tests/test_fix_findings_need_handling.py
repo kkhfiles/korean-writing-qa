@@ -186,6 +186,21 @@ class DismissTests(_Base):
         self.assertEqual(2, self.dismiss("--reason", "대상아님", "--note", "번거로움")[0])
         self.assertEqual([7], self.open_fixes())
 
+    def test_a_phrase_finds_the_fix_after_the_line_number_moved(self) -> None:
+        # 사본을 다시 뽑아 줄 번호가 밀려도 표현이 문서 전체에서 하나로만 맞으면 그 줄로 닫는다(2026-12-03)
+        self.judged()
+        rc, out = self.run_main([str(self.doc), "--dismiss", "3", "--reason", "대상아님",
+                                 "--note", "제목 줄의 정해진 문구라 규칙의 적용 대상이 아님", "--phrase", "맨 위에"])
+        self.assertEqual(0, rc, out)
+        self.assertEqual([], self.open_fixes())
+
+    def test_a_wrong_line_without_a_phrase_is_still_refused(self) -> None:
+        self.judged()
+        rc, out = self.run_main([str(self.doc), "--dismiss", "3", "--reason", "대상아님",
+                                 "--note", "제목 줄의 정해진 문구라 규칙의 적용 대상이 아님"])
+        self.assertEqual(2, rc, out)
+        self.assertEqual([7], self.open_fixes())
+
     def test_two_fixes_on_a_line_need_a_phrase(self) -> None:
         self.judged(FIX, SECOND)
         rc, out = self.dismiss("--reason", "대상아님", "--note", "제목 줄의 정해진 문구라 대상 아님")
