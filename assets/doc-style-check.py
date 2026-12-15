@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""문서 서술 규칙 검사기 — 글로벌 CLAUDE.md 「문서 서술 규칙」이 실제로 지켜지는지 센다.
+"""문서 서술 규칙 검사기 — 「문서 서술 규칙」(정본 ~/.claude/references/doc-writing-rules.md)이 실제로 지켜지는지 센다.
 
     python assets/doc-style-check.py <파일…|디렉터리> [--relaxed] [--html-only] [-v]
                                      [--form structured|prose]
