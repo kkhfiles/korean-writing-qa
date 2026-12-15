@@ -157,13 +157,24 @@ class SeatExemptionTests(unittest.TestCase):
         self.assertNotIn(WARN, self.html_findings("같은 자리에 같은 라벨"))
 
     def test_the_written_rule_matches_the_checker(self) -> None:
-        """글로벌 규칙이 아직 「사람이 모이는 상황」을 정당하다고 적어 두면 안 된다."""
-        rules = repo_paths.installed("CLAUDE.md")
-        if not rules.is_file():
-            self.skipTest(f"글로벌 규칙 파일이 없습니다: {rules}")
-        text = rules.read_text(encoding="utf-8")
-        self.assertNotIn("정당한 쓰임 — 사람이 모이는 상황과 실제 좌석", text)
-        self.assertIn("모임을 「자리」로 부르지 않음", text)
+        """글로 적은 규칙이 아직 「사람이 모이는 상황」을 정당하다고 적어 두면 안 된다.
+
+        문서 서술 규칙의 정본은 2026-12-09 에 전역 `CLAUDE.md` 에서
+        `references/doc-writing-rules.md` 로 옮겼다. 옛 문구는 두 파일 모두에서 본다.
+        """
+        entry = repo_paths.installed("CLAUDE.md")
+        rules = repo_paths.installed("references", "doc-writing-rules.md")
+        texts = {path: path.read_text(encoding="utf-8")
+                 for path in (entry, rules) if path.is_file()}
+        for path, text in texts.items():
+            with self.subTest(file=path.name):
+                self.assertNotIn("정당한 쓰임 — 사람이 모이는 상황과 실제 좌석", text)
+        if rules not in texts:
+            # 안내만 남고 정본이 사라진 것은 건너뛸 일이 아니다
+            self.assertNotIn("references/doc-writing-rules.md", texts.get(entry, ""),
+                             f"전역 규칙이 가리키는 정본이 없습니다: {rules}")
+            self.skipTest(f"문서 서술 규칙 파일이 없습니다: {rules}")
+        self.assertIn("모임을 「자리」로 부르지 않음", texts[rules])
 
 
 if __name__ == "__main__":
