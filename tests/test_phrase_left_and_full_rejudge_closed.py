@@ -135,6 +135,44 @@ class PhraseInsideAnotherWordTests(_Base):
         self.assertEqual(1, len(judge.kept_flagged(lines, [3], info, [], [])),
                          "고친 줄에 「택하든」이 그대로 남았는데 붙이지 않았습니다")
 
+    def test_joining_the_previous_word_is_not_a_fix(self) -> None:
+        # 대조군 — 앞말과 붙여 쓰기만 했으면 표현은 남은 것이다(「검토 결과를」 → 「검토결과를」)
+        self.assertTrue(coverage.phrase_left("결과를 낸다", "이번 검토결과를 낸다", "이번 검토 결과를 낸다"))
+        self.assertFalse(coverage.phrase_left("결과를 낸다", "이번 시험결과를 낸다", "이번 검토 결과를 낸다"))
+
+    def test_kept_flagged_when_the_fix_only_contains_the_letters(self) -> None:
+        # 수정안이 「선택하든」인데 줄에는 「택하든」이 그대로 — 수정안이 그 표현을 품은 것이 아니다
+        root = dict(FIX, fix="선택하든", line_key=coverage.line_key(BEFORE), text=BEFORE)
+        info = {3: {"round": 1, "root": BEFORE, "root_found": [root]}}
+        lines = list(DOC)
+        lines[2] = KEPT
+        self.assertEqual(1, len(judge.kept_flagged(lines, [3], info, [], [])),
+                         "수정안 「선택하든」에 글자로 든다고 남은 「택하든」을 놓쳤습니다")
+        root["fix"] = "택하든 간에"       # 덧붙이기만 한 수정안은 표현이 남는 것이 맞다
+        self.assertEqual([], judge.kept_flagged(lines, [3], info, [], []))
+
+    def test_kept_flagged_with_word_frequency(self) -> None:
+        # 실제 판정은 드문 어간 빈도를 함께 넘긴다 — 글자 대조에서 빠진 뒤 어간 대조로 다시 붙지 않아야 한다
+        root = dict(FIX, line_key=coverage.line_key(BEFORE), text=BEFORE)
+        info = {3: {"round": 1, "root": BEFORE, "root_found": [root]}}
+        lines = list(DOC)
+        lines[2] = AFTER
+        self.assertEqual([], judge.kept_flagged(lines, [3], info, [], [], judge.load_freq()))
+
+    def test_a_longer_word_does_not_revive_the_phrase(self) -> None:
+        info = {"root_found": [dict(FIX, text=BEFORE)]}
+        self.assertIsNone(judge.revived({"phrase": "고르든", "fix": "선택하든"}, info))
+        self.assertEqual("택하든", judge.revived({"phrase": "고르든", "fix": "택하든"}, info))
+
+    def test_why_does_not_call_a_rewritten_word_unfixed(self) -> None:
+        for item in (FIX, ASK):
+            with self.subTest(decide=item["decide"]):
+                self.write(BEFORE)
+                self.judge_with(item)
+                self.write(AFTER)
+                got = [e for e in judge.why_changed(self.doc) if e["phrase"] == "택하든"]
+                self.assertEqual({(3, "다르게 고침")}, {(e["line"], e["status"]) for e in got})
+
 
 class FullRejudgeReadsClosedTests(_Base):
     """결함 2 — 닫기 기록이 있는 문서를 `--since` 없이 다시 판정함."""

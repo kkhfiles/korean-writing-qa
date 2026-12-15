@@ -610,7 +610,8 @@ def phrase_left(phrase, line: str, origin: str | None = None) -> bool:
 
     `origin`(짚을 때 줄 글)에서 표현이 어절 첫머리에 있었으면 지금 줄에서도 어절 첫머리에 있어야 남은 것으로 본다.
     「택하든」을 「선택하든」으로 고친 뒤에도 글자로는 남아 닫은 지적이 두 번 다시 열렸다(2026-12-15 대외 백서
-    검토). 뒤쪽 경계는 안 본다 — 조사와 어미가 붙는 자리라 「검증」→「검증을」은 고친 것이 아니다.
+    검토). 뒤쪽 경계는 안 본다 — 조사와 어미가 붙는 곳이라 「검증」→「검증을」은 고친 것이 아니다.
+    앞말과 붙여 쓰기만 한 것(「검토 결과를」→「검토결과를」)도 남은 것이다.
     짚을 때도 어절 가운데였거나, 원래 줄을 모르거나(옛 기록), 원래 줄에 표현이 없으면 전처럼 글자로 대조한다 —
     지적을 놓치는 쪽보다 한 번 더 여는 쪽이다.
     """
@@ -623,7 +624,14 @@ def phrase_left(phrase, line: str, origin: str | None = None) -> bool:
     starts = [m.start() for m in re.finditer(re.escape(p), was)]
     if not starts or not all(_word_start(was, i) for i in starts):
         return True
-    return any(_word_start(now, m.start()) for m in re.finditer(re.escape(p), now))
+    before = ["".join(ch for ch in was[:i] if ch.isalnum()) for i in starts]
+    for m in re.finditer(re.escape(p), now):
+        i = j = m.start()
+        while i and now[i - 1].isalnum():
+            i -= 1
+        if i == j or any(b.endswith(now[i:j]) for b in before):
+            return True
+    return False
 
 
 #: 문장 끝 — 마침표, 물음표, 느낌표 뒤의 빈칸

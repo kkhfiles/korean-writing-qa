@@ -964,8 +964,9 @@ def why_changed(path: Path, only: int | None = None) -> list[dict]:
                 elif literal_fix(fix) and any(plain_fix in coverage._plain(l) for l in lines):
                     n = next(i for i, l in enumerate(lines, 1) if plain_fix in coverage._plain(l))
                     status = "반영"
-                elif plain_phrase and any(plain_phrase in coverage._plain(l) for l in lines):
-                    n = next(i for i, l in enumerate(lines, 1) if plain_phrase in coverage._plain(l))
+                elif any(coverage.phrase_left(phrase, l, f.get("text") or None) for l in lines):
+                    n = next(i for i, l in enumerate(lines, 1)
+                             if coverage.phrase_left(phrase, l, f.get("text") or None))
                     status = dismissed.get(phrase) or ("사람 확인" if kind == "asks" else "안 고침")
                 else:
                     text = str(f.get("text") or phrase)
@@ -1015,7 +1016,7 @@ def show_open_fixes(path: Path) -> int:
             # 들어간다(2026-11-02 · 판정기 지적을 그대로 반영한 문서가 초안에 진 까닭 1위가 「원문에 없던 값」)
             print(f"         [새 정보] 수정안에 원문에 없는 정보가 있음: {', '.join(new)} — 그대로 넣지 말고 "
                   "원자료나 작성자에게 확인한 뒤 고침")
-        if tag and coverage._plain(str(fx.get("phrase") or "")) not in coverage._plain(lines[n - 1]):
+        if tag and not coverage.phrase_left(fx.get("phrase"), lines[n - 1], fx.get("text") or None):
             # 고쳐서 표현이 사라졌는데도 남은 까닭을 알린다 — 「이미 고쳤는데 열려 있다」로 읽혔다(2026-11-02 현장 보고)
             print(f"         짚은 표현은 고쳐서 없어졌지만 사실 확인 지적은 고쳐도 닫히지 않음 — 지금 {n}행의 사실을 "
                   "확인했으면 「확인함」, 확인할 수 없으면 --escalate")
@@ -1719,7 +1720,8 @@ def revived(item: dict, info: dict) -> str | None:
     fix = str(item.get("fix") or "")
     for f in info.get("root_found") or []:
         p = f["phrase"]
-        if len(p) >= 2 and p in fix and p not in str(item.get("phrase") or ""):
+        if len(p) >= 2 and coverage.phrase_left(p, fix, f.get("text") or None) \
+                and p not in str(item.get("phrase") or ""):
             return p
     return None
 
@@ -1815,7 +1817,8 @@ def kept_flagged(lines: list[str], mine, info: dict, items, closed: list[dict],
         for f in earlier:
             p, fix = coverage._plain(f["phrase"]), str(f.get("fix") or "")
             # 어절 경계로 대조한다 — 「택하든」을 「선택하든」으로 고친 줄에 「택하든」이 남았다고 붙이지 않는다
-            if len(p) >= 2 and coverage.phrase_left(p, line, f.get("text") or None) and p not in coverage._plain(fix):
+            if len(p) >= 2 and coverage.phrase_left(p, line, f.get("text") or None) \
+                    and not coverage.phrase_left(p, fix, f.get("text") or None):
                 if not taken(f["phrase"], f):
                     seen.add(p)
                     out.append(_kept_item(n, f["phrase"], f, f["phrase"]))
@@ -1963,7 +1966,9 @@ def full_closed_note(piece: dict, closed: list) -> str:
     """문서 전체를 다시 판정할 때 이 조각의 줄에서 닫은 지적 — 없으면 빈 글.
 
     줄 단위 재판정(`rejudge_user`)만 닫은 지적을 실어, 이미 판정한 문서를 `--since` 없이 다시 부르면 앞서 닫은
-    지적을 판정기가 다시 짚었다(2026-12-15 대외 백서 검토 · 지적 37건 중 28건이 앞서 닫은 기록이 있는 줄).
+    지적을 판정기가 다시 짚었다(2026-12-15 대외 백서 검토 · 지적 37건 중 28건이 앞서 닫은 기록이 있는 줄,
+    그 가운데 닫은 표현과 글자가 겹치는 것은 7건).
+    ⛔ 닫은 줄의 것만 싣는다 — 같은 갈래라도 닫은 적 없는 줄의 지적은 막지 않는다(닫기는 지적 하나에만 듣는다).
     ⛔ 거르개가 아니다 — `before_after` 와 같다.
     """
     first, _, last = str(piece.get("label") or "").partition("-")
