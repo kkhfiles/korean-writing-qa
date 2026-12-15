@@ -106,6 +106,13 @@ def published(repo):
                          capture_output=True, text=True, encoding="utf-8").stdout.strip()
     if not url:
         return False, "원격이 없다 — 이 저장소 자체는 안 나간다"
+    b = re.search(r"bitbucket\.org[:/](.+?)(?:\.git)?/?$", url)
+    if b:
+        private = bitbucket_private(b.group(1))
+        if private is None:
+            return True, f"{b.group(1)} — Bitbucket 공개 여부를 못 물었다"
+        return (False, f"Bitbucket 비공개 — {b.group(1)}") if private \
+            else (True, f"Bitbucket 공개 — {b.group(1)}")
     m = re.search(r"github\.com[:/](.+?)(?:\.git)?$", url)
     if not m:
         return True, f"원격 있음({url[:40]}) — 공개 여부를 못 봤다"
@@ -117,6 +124,30 @@ def published(repo):
     if got:
         return False, f"{got} — {m.group(1)}"
     return True, f"{m.group(1)} — 공개 여부를 못 물었다"
+
+
+def bitbucket_private(slug):
+    """Bitbucket 저장소가 비공개인가 — True, False, 못 물으면 None.
+
+    그전에는 GitHub 밖 원격을 모두 「공개 여부를 못 봤다」로 쳐서, 비공개 회사 저장소도
+    기존 지적(고객지원 메일 주소 등) 때문에 세션 푸시가 막혔다(2026-12-15). 열쇠는
+    `~/.netrc` 의 `machine api.bitbucket.org` 비밀번호 칸(접근 토큰)이다. 못 물으면
+    None 이고 부른 쪽은 나가는 것으로 친다 — 모르면 막는 쪽이다.
+    """
+    import json
+    import netrc
+    import urllib.request
+    try:
+        auth = netrc.netrc().authenticators("api.bitbucket.org")
+        if not auth or not auth[2]:
+            return None
+        req = urllib.request.Request(f"https://api.bitbucket.org/2.0/repositories/{slug}",
+                                     headers={"Authorization": f"Bearer {auth[2]}"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            got = json.load(resp).get("is_private")
+    except Exception:                                   # noqa: BLE001
+        return None
+    return got if isinstance(got, bool) else None
 
 
 def identity_terms():
