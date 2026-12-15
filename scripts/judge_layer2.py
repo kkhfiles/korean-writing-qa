@@ -1814,7 +1814,8 @@ def kept_flagged(lines: list[str], mine, info: dict, items, closed: list[dict],
 
         for f in earlier:
             p, fix = coverage._plain(f["phrase"]), str(f.get("fix") or "")
-            if len(p) >= 2 and p in coverage._plain(line) and p not in coverage._plain(fix):
+            # 어절 경계로 대조한다 — 「택하든」을 「선택하든」으로 고친 줄에 「택하든」이 남았다고 붙이지 않는다
+            if len(p) >= 2 and coverage.phrase_left(p, line, f.get("text") or None) and p not in coverage._plain(fix):
                 if not taken(f["phrase"], f):
                     seen.add(p)
                     out.append(_kept_item(n, f["phrase"], f, f["phrase"]))
@@ -1949,6 +1950,29 @@ def decided_on(key: str, lines: list[str], mine: list[int]) -> list[tuple[int, d
     return out
 
 
+def closed_lines(closed) -> list[str]:
+    """세션이 자료로 확인하거나 까닭을 적어 닫은 지적 — 판정기 입력에 붙일 줄. 없으면 빈 목록."""
+    if not closed:
+        return []
+    return (["", "앞서 이 줄에서 확인하거나 까닭을 적어 닫은 지적이다. 지금 글에서 그 근거가 달라지지 않았으면 "
+             "같은 지적을 다시 내지 않는다."]
+            + [f"- {n}행 「{r.get('phrase')}」 — {r.get('reason')}: {r.get('note')}" for n, r in closed])
+
+
+def full_closed_note(piece: dict, closed: list) -> str:
+    """문서 전체를 다시 판정할 때 이 조각의 줄에서 닫은 지적 — 없으면 빈 글.
+
+    줄 단위 재판정(`rejudge_user`)만 닫은 지적을 실어, 이미 판정한 문서를 `--since` 없이 다시 부르면 앞서 닫은
+    지적을 판정기가 다시 짚었다(2026-12-15 대외 백서 검토 · 지적 37건 중 28건이 앞서 닫은 기록이 있는 줄).
+    ⛔ 거르개가 아니다 — `before_after` 와 같다.
+    """
+    first, _, last = str(piece.get("label") or "").partition("-")
+    if not (first.isdigit() and last.isdigit()):
+        return ""
+    mine = [(n, r) for n, r in closed if int(first) <= n <= int(last)]
+    return "\n".join(["", ""] + closed_lines(mine)[1:]) if mine else ""
+
+
 def before_after(mine: list[int], info: dict[int, dict], closed: list[tuple[int, dict]] = (),
                  decided: list[tuple[int, dict]] = (), instructed: list[tuple[int, dict]] = (),
                  evidenced: list[tuple[int, dict]] = ()) -> str:
@@ -1986,10 +2010,7 @@ def before_after(mine: list[int], info: dict[int, dict], closed: list[tuple[int,
             out += [f"- {n}행 가까이에서 지움: {d}" for d in info[n]["deleted"]]
             if info[n].get("more", 0) > 0:
                 out.append(f"- {n}행 가까이에서 지움: (그 밖 {info[n]['more']}줄)")
-    if closed:
-        out += ["", "앞서 이 줄에서 확인하거나 까닭을 적어 닫은 지적이다. 지금 글에서 그 근거가 달라지지 않았으면 "
-                "같은 지적을 다시 내지 않는다."]
-        out += [f"- {n}행 「{r.get('phrase')}」 — {r.get('reason')}: {r.get('note')}" for n, r in closed]
+    out += closed_lines(closed)
     if decided:
         out += ["", "앞서 이 줄(고치기 전 판)에서 사람 확인으로 넘긴 지적에 사용자가 답한 것이다. 사용자가 고르거나 "
                 "적은 표현을 되돌리거나 다시 바꾸자는 지적은 내지 않는다. 사실이 틀렸으면 그것만 짚는다."]
@@ -2129,7 +2150,8 @@ def consistency_pass(path: Path, lines: list[str], backend, model: str, timeout:
         new.append(it)
         rec = {"line_key": coverage.line_key(lines[n - 1]), "line": n, "phrase": phrase, "fix": fix,
                "why": it["why"], "category": CONSISTENCY_CATEGORY}
-        (fixes.append(dict(rec, check=it["check"], text=lines[n - 1])) if fix else asks.append(rec))
+        (fixes.append(dict(rec, check=it["check"], text=lines[n - 1])) if fix
+         else asks.append(dict(rec, text=lines[n - 1])))
     row.update(ok=True, model=r.get("model") or model, seconds=round(time.time() - started, 1),
                input_tokens=usage.get("input_tokens", 0), cache_write=usage.get("cache_creation_input_tokens", 0),
                cache_read=usage.get("cache_read_input_tokens", 0), output_tokens=usage.get("output_tokens", 0),
@@ -2208,6 +2230,9 @@ def judge(path: Path, model: str, timeout: float, backend, targets: list[int] | 
                   closed_all, decided_all, instructed_all,
                   coverage.html_heads(path, lines) if path.suffix.lower() in coverage.HTML_SUFFIXES else None,
                   system[len(base_system):] if system.startswith(base_system) else None, extra, evidenced_all)
+    else:
+        # 문서 전체 판정도 앞서 닫은 지적을 싣는다(`full_closed_note`) — 닫은 기록이 없으면 입력은 탐침과 같다
+        closed_all = closed_on(key, lines, [n for n, l in enumerate(lines, 1) if coverage.line_key(l)])
     while queue:
         piece = queue.pop(0)
         mine, windowed = piece["mine"], piece["mode"] in ("fixed", "block")
@@ -2227,7 +2252,7 @@ def judge(path: Path, model: str, timeout: float, backend, targets: list[int] | 
                "seen_form": coverage.form_keys(piece["seen"])}
         user = rejudge_user(piece, info, closed_all, decided_all, instructed_all, extra, evidenced_all) \
             if want is not None \
-            else probe.USER.format(document=piece["document"]) + note
+            else probe.USER.format(document=piece["document"]) + full_closed_note(piece, closed_all) + note
         if want is not None:
             # 묶음은 문맥으로 통째로 보내되 지적은 새 줄에만 받는다. 전에는 묶음 전체에
             # 지적을 써 오게 하고 새 줄 밖의 것을 버렸다 — 출력 토큰이 곧 시간이고(상관 0.97)
@@ -2350,7 +2375,8 @@ def judge(path: Path, model: str, timeout: float, backend, targets: list[int] | 
                 if it.get("revives"):
                     rec["revives"] = it["revives"]
                 if is_ask(it):
-                    asks.append(rec)
+                    # 그때 글 — 고친 줄에 짚은 표현이 남았는지 어절 경계로 가른다(`coverage.phrase_left`)
+                    asks.append(dict(rec, text=lines[n - 1] if ok_line else ""))
                 else:
                     # 고친 줄을 이 줄의 자손으로 찾으려면 그때 글이 있어야 한다(저장소 밖 기록)
                     fixes.append(dict(rec, check=it.get("check") or "", text=lines[n - 1] if ok_line else ""))
@@ -2364,7 +2390,7 @@ def judge(path: Path, model: str, timeout: float, backend, targets: list[int] | 
             found.append(it)
             held += 1
             asks.append({"line_key": coverage.line_key(lines[n - 1]), "line": n, "phrase": it["phrase"],
-                         "fix": it["fix"], "why": it["why"], "category": it["category"]})
+                         "fix": it["fix"], "why": it["why"], "category": it["category"], "text": lines[n - 1]})
         # 발행 직전 검사가 「사용자 답을 아직 못 받은 지적」 · 「처리 안 된 고칠 지적」을 이것으로 가른다
         row["asks"] = asks
         row["fixes"] = fixes
