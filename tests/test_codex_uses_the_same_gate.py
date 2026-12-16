@@ -32,7 +32,6 @@ import os
 import uuid
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -40,8 +39,10 @@ import sys
 from pathlib import Path as _Path
 
 sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(_Path(__file__).resolve().parent))
 
 import repo_paths  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 #: 작성자 설정 저장소 안에 있다 — 경로는 저장소 밖에서 읽는다.
 #: ⛔ 2026-09-07 발행 정리가 이 자리를 `<설정 저장소>` 로 가리면서 이 시험이
@@ -50,8 +51,9 @@ ADAPTER = repo_paths.config_path("scripts", "codex-hook-adapter.py")
 GATE = repo_paths.hook("doc-style-gate.py")
 HOOKS_TEMPLATE = repo_paths.config_path("codex", "hooks.json")
 
-# 훅이 건너뛰지 않는 자리여야 한다 — Temp·scratchpad 는 제외 대상이다
-WORK = Path("P:/d/codex-gate-test")
+#: 시험 문서와 통과 기록을 두는 폴더 — `setUpClass` 가 실행마다 새로 만든다. 고정 폴더를 쓰고 끝에 통째로 지우던
+#: 때는 전체 시험을 둘 돌리면 서로의 문서를 지웠다(2026-12-17).
+WORK: Path
 DOC = ("# 검토 결과\n\n**하반기 검토 범위** — 한 장 조망\n\n## 본문\n\n"
        "- 산출물은 해당 폴더에\n")
 
@@ -89,10 +91,10 @@ def call_adapter(event: str, payload: dict):
     읽으면 **막힌 것과 통과한 것이 똑같이 빈 문자열로 보인다**(2026-09-17 에
     실제로 그래서 구멍을 열흘 못 봤다).
     """
-    # ⛔ 통과 기록은 시험용 저장소에 — 안 막으면 시험 문서(`P:/d/codex-gate-test/`)의
+    # ⛔ 통과 기록은 시험용 저장소에 — 안 막으면 시험 문서의
     #    판정이 **진짜 기록 저장소**에 쌓이고, 측정기가 그 경로를 안 걸러 문서 수가 부푼다
     #    (2026-09-23 전체 시험 한 번에 다섯 줄).
-    store = Path(tempfile.gettempdir()) / "codex-gate-test-store.jsonl"
+    store = WORK / "store.jsonl"
     payload = {"hook_event_name": event, "cwd": str(WORK), **payload}   # 실제 Codex payload 모양
     done = subprocess.run(
         [sys.executable, "-X", "utf8", str(ADAPTER), *gate_args(event)],
@@ -147,7 +149,9 @@ class CodexUsesTheSameGateTests(unittest.TestCase):
         for path in (ADAPTER, GATE, HOOKS_TEMPLATE):
             if not path.is_file():
                 raise unittest.SkipTest(f"없습니다: {path}")
-        WORK.mkdir(parents=True, exist_ok=True)
+        global WORK
+        # `.gate-probe-` — 측정기(`measure_layer2_uptake.py`)가 이 앞머리로 시험 흔적을 거른다
+        WORK = Path(repo_paths.gate_scratch(".gate-probe-codex-"))
         cls.doc = WORK / "codex-doc.md"
         cls.doc.write_text(DOC, encoding="utf-8")
 

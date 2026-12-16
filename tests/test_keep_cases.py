@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -91,11 +92,24 @@ class SelfTestAcceptsKeepTests(unittest.TestCase):
         if not SELF_TEST.is_file():
             raise unittest.SkipTest(f"자체 검사가 없습니다: {SELF_TEST}")
 
-    def run_self_test(self) -> subprocess.CompletedProcess:
+    def run_self_test(self, script: Path = SELF_TEST) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-X", "utf8", str(SELF_TEST)],
+            [sys.executable, "-X", "utf8", str(script)],
             capture_output=True, text=True, encoding="utf-8",
         )
+
+    def run_with(self, broken: dict) -> subprocess.CompletedProcess:
+        """망가진 시료를 더한 **스킬 사본**에서 자체 검사를 돌린다.
+
+        저장소의 시료 파일을 고쳤다 되돌리던 때는 전체 시험을 둘 돌리면 옆 시험이 망가진 시료를 읽었고,
+        되돌리는 쪽이 겹치면 추적 파일에 그 시료가 남았다(2026-12-17).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / SKILL.name
+            shutil.copytree(SKILL, copy, ignore=shutil.ignore_patterns("__pycache__"))
+            with (copy / CASES.relative_to(SKILL)).open("ab") as f:
+                f.write((json.dumps(broken, ensure_ascii=False) + "\n").encode("utf-8"))
+            return self.run_self_test(copy / SELF_TEST.relative_to(SKILL))
 
     def test_the_current_fixtures_pass(self) -> None:
         done = self.run_self_test()
@@ -104,33 +118,22 @@ class SelfTestAcceptsKeepTests(unittest.TestCase):
 
     def test_a_keep_case_that_rewrites_is_rejected(self) -> None:
         """아무 KEEP 이나 받으면 「고치지 말라」 딱지만 붙이고 고치는 시료가 들어온다."""
-        # 바이트로 읽고 되돌린다 — write_text 는 Windows 에서 줄 끝을 CRLF 로 바꿔, 시험을 돌릴
-        # 때마다 작업 트리가 더러워졌다(2026-10-12 · 작업 트리 정리가 그 때문에 멈춤)
-        original = CASES.read_bytes()
         broken = dict(next(c for c in load_cases() if c["expected_decision"] == "KEEP"))
         broken["case_id"] = "CTX-BROKEN-KEEP"
         broken["revised"] = broken["original"] + " 자율 수행"
-        try:
-            CASES.write_bytes(original + (json.dumps(broken, ensure_ascii=False) + "\n").encode("utf-8"))
-            done = self.run_self_test()
-        finally:
-            CASES.write_bytes(original)
+        done = self.run_with(broken)
 
         self.assertIn("FAILED", done.stdout, "고치는 KEEP 시료가 통과했습니다")
         self.assertIn("CTX-BROKEN-KEEP", done.stdout)
 
     def test_a_keep_case_without_a_reason_is_rejected(self) -> None:
-        original = CASES.read_bytes()
         broken = dict(next(c for c in load_cases() if c["expected_decision"] == "KEEP"))
         broken["case_id"] = "CTX-NOREASON-KEEP"
         broken.pop("keep_reason", None)
-        try:
-            CASES.write_bytes(original + (json.dumps(broken, ensure_ascii=False) + "\n").encode("utf-8"))
-            done = self.run_self_test()
-        finally:
-            CASES.write_bytes(original)
+        done = self.run_with(broken)
 
         self.assertIn("FAILED", done.stdout, "이유 없는 KEEP 시료가 통과했습니다")
+        self.assertIn("CTX-NOREASON-KEEP", done.stdout)
 
 
 class ConfirmedCorrectionTests(unittest.TestCase):

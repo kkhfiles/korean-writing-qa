@@ -27,7 +27,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import uuid
 from pathlib import Path
 
 import sys
@@ -37,9 +36,7 @@ sys.path.insert(0, str(_Path(__file__).resolve().parents[1]))
 
 import repo_paths  # noqa: E402
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
 HOOK = repo_paths.hook("doc-style-gate.py")
-SANDBOX = REPO_ROOT / ".hook-sandbox"        # 훅이 건너뛰지 않는 경로
 
 CLEAN = """---
 form: structured
@@ -103,10 +100,10 @@ class FinalizeNoticeTests(unittest.TestCase):
         if self.state.is_file():
             self.state.unlink()
 
-        # 시료는 임시 폴더 밖에 둔다 — 훅이 임시 폴더를 검사에서 뺀다
-        self.work = SANDBOX / uuid.uuid4().hex[:8]
-        self.work.mkdir(parents=True)
-        self.addCleanup(shutil.rmtree, SANDBOX, True)
+        # 훅이 건너뛰지 않는 자리에 실행마다 새로 만든다 — 저장소 안 공용 폴더를 통째로 지우던 때는 같은 checkout
+        # 에서 전체 시험을 둘 돌리면 서로의 시료를 지웠다(2026-12-17)
+        self.work = Path(repo_paths.gate_scratch(".hook-sandbox-"))
+        self.addCleanup(shutil.rmtree, self.work, True)
 
     def document(self, name: str, text: str = CLEAN) -> str:
         path = self.work / name
