@@ -19,8 +19,10 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import judge_layer2 as judge  # noqa: E402
 import layer2_coverage as coverage  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 coverage.DECISIONS = Path(tempfile.mkdtemp()) / "decisions.jsonl"
 LINES = [f"{i}번째 줄에서 원인을 알 수 없었습니다." for i in range(1, 41)]

@@ -28,6 +28,7 @@ sys.path.insert(0, str(HERE))
 import judge_layer2 as judge  # noqa: E402
 import layer2_coverage as coverage  # noqa: E402
 from test_judge_layer2 import FakeBackend  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 TEXT = "# 메모\n\n결정을 기다리는 항목을 모았습니다.\n"
 

@@ -19,8 +19,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import repo_paths  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 GATE = ROOT / "hooks" / "doc-style-gate.py"
 DIRTY = "# 계획\n\n- **언제 도나** — 매일\n- 새 자료는 해당 폴더에\n"

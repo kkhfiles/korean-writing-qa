@@ -15,8 +15,10 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
 
 import repo_paths  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 GATE = os.path.join(ROOT, "hooks", "doc-style-gate.py")
 

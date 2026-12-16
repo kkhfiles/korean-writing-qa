@@ -26,10 +26,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bench_loop as bench  # noqa: E402
 import judge_layer2 as judge  # noqa: E402
 import layer2_coverage as coverage  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 FLAGGED = [{"flag_id": "F-1", "sentence": "보고서는 매주  금요일에 올립니다.", "owner": "2층"},
            {"flag_id": "F-2", "sentence": "회의록은 당일에 공유합니다.", "owner": "규칙"}]

@@ -44,6 +44,7 @@ import layer2_coverage as coverage  # noqa: E402
 coverage.DECISIONS = Path(tempfile.mkdtemp()) / "decisions.jsonl"
 import probe_layer2_kinds as probe  # noqa: E402
 from test_judge_layer2 import FakeBackend  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 GATE = ROOT / "hooks" / "doc-style-gate.py"
 

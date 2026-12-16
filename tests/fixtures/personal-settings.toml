@@ -1,0 +1,11 @@
+# CI 의 「개인 설정을 켠 시험」이 쓰는 개인 목록 — 기본값과 모두 다르게 적어, 설정에 기대는 시험이 깨지게 한다.
+# 이 PC 에서 같은 조건으로 돌리려면 KOREAN_QA_PUBLISH_REPOS 에 이 파일의 절대 경로를 준다.
+check_scope = "shared"
+check_level = "max"
+budget_scale = 3
+
+[[repo]]
+origin = "github.com/example/shared-docs"
+require = ["judgment", "lint"]
+targets = ["*.md"]
+base = "origin/main"

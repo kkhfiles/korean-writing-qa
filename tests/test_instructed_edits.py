@@ -32,6 +32,7 @@ import judge_layer2 as judge  # noqa: E402
 import layer2_coverage as coverage  # noqa: E402
 import replay_rejudge as replay  # noqa: E402
 from test_rejudge_context import Scripted  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 BASE = ["# 일정", "", "배포 일정은 다음 주 화요일로 정했습니다.", "", "Release notes are in English."]
 EDITED = list(BASE)

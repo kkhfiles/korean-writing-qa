@@ -25,7 +25,7 @@ HOOK = repo_paths.hook("doc-style-gate.py")
 
 
 def load(publish_file):
-    # 앞 값을 되돌린다 — 지우면 시험 실행기가 막아 둔 개인 목록을 뒤 시험이 다시 읽는다(scripts/run_tests.py)
+    # 앞 값을 되돌린다 — 지우면 밖에서 준 개인 목록 경로가 뒤 시험에서 사라진다
     before = os.environ.get("KOREAN_QA_PUBLISH_REPOS")
     os.environ["KOREAN_QA_PUBLISH_REPOS"] = str(publish_file)
     try:

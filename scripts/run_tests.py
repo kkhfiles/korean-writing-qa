@@ -11,10 +11,12 @@
 **로그 자리** — 시스템 임시 폴더의 `korean-qa-tests/`(저장소 밖이라 커밋될 일이 없다).
 시작할 때 그 경로를 먼저 찍는다 — 중간에 끊겨도 어디까지 돌았는지 볼 수 있다.
 최근 `KEEP` 개만 남기고 오래된 로그는 지운다 — 지우지 않으면 돌릴 때마다 쌓인다.
+
+**환경은 손대지 않는다** (2026-12-17) — 전에는 여기서 개인 설정을 꺼서, 같은 커밋이 이 명령으로는 통과하고
+`python -m unittest` 로는 47건 실패했다. 설정을 꺼야 하는 시험은 `tests/personal_settings_off.py` 로 스스로 끈다.
 """
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import sys
@@ -50,22 +52,6 @@ def prune(folder: Path, keep: int) -> None:
             pass                        # 다른 실행이 열고 있는 로그 — 다음에 지운다
 
 
-def isolated_env(tmp: Path) -> dict[str, str]:
-    """이 PC 의 개인 설정이 시험에 새지 않게 — 개인 목록은 없는 파일로, 검사 단계 환경 변수는 비움.
-
-    2026-11-04 에 개인 목록의 `check_scope = "shared"` 가 쓰는 순간 검사를 끄면서 훅 시험이 이 PC 에서만
-    두 차례 깨졌다(설정 없는 기본값을 보려던 시험이 그 설정을 쟀다). 개인 목록을 쓰는 시험은 이 값을 스스로 덮는다.
-    """
-    env = dict(os.environ)
-    env["KOREAN_QA_PUBLISH_REPOS"] = str(tmp / "no-personal-list.toml")
-    for k in ("KOREAN_QA_LEVEL", "KOREAN_QA_JUDGE_THINKING"):
-        env.pop(k, None)
-    # 글 단위 일관성 질문은 명령줄 판정에 호출을 하나 더한다 — 판정 호출 수와 프롬프트를 세는 시험이 그것을 안
-    # 세도록 끈다. 그 질문 자체는 `test_consistency_pass` 가 켜고 본다(CI 시험 단계도 같은 값)
-    env["KOREAN_QA_CONSISTENCY"] = "off"
-    return env
-
-
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -74,8 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     cmd = [sys.executable, "-X", "utf8", "-m", "unittest"]
     cmd += argv if argv else ["discover", "-s", "tests"]
     print(f"로그 — {log.as_posix()}", flush=True)
-    with log.open("w", encoding="utf-8", errors="replace") as f, tempfile.TemporaryDirectory() as tmp:
-        done = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT, env=isolated_env(Path(tmp)))
+    with log.open("w", encoding="utf-8", errors="replace") as f:
+        done = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT)
     lines = summarize(log.read_text(encoding="utf-8", errors="replace"))
     if not lines:
         lines = ["⚠️ 합계 줄을 못 찾았습니다 — 시험을 모으다 멈췄을 수 있습니다. 로그를 엽니다."]

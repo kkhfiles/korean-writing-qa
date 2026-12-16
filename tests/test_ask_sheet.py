@@ -33,6 +33,7 @@ import ask_sheet  # noqa: E402
 import judge_layer2 as judge  # noqa: E402
 import layer2_coverage as coverage  # noqa: E402
 from test_judge_layer2 import FakeBackend  # noqa: E402
+from personal_settings_off import setUpModule, tearDownModule  # noqa: E402,F401
 
 DOC = ("# 소개\n\n"
        "업무 목록은 매일 갱신됩니다.\n\n"
