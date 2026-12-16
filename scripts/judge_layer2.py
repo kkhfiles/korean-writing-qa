@@ -1973,20 +1973,39 @@ def closed_lines(closed) -> list[str]:
             + [f"- {n}행 「{r.get('phrase')}」 — {r.get('reason')}: {r.get('note')}" for n, r in closed])
 
 
+#: 문서 전체 재판정에 싣는 닫은 지적의 머리 글 — 닫은 까닭은 싣지 않는다(`full_closed_note`)
+FULL_CLOSED_HEAD = ("앞서 닫은 지적 목록이다. 목록은 적힌 행의 그 표현 하나에만 적용한다 — 지금 글에서 근거가 달라지지 않았으면 그 "
+                    "지적만 다시 내지 않는다. 목록에 없는 행, 그리고 같은 행의 다른 표현은 닫은 적이 없으므로 이 목록이 없을 "
+                    "때와 똑같은 기준으로 빠짐없이 지적한다.")
+#: 목록에 적는 표현의 글자 상한 — 문단을 통째로 짚은 지적도 앞부분이면 어느 것인지 갈린다
+FULL_CLOSED_PHRASE = 40
+
+
 def full_closed_note(piece: dict, closed: list) -> str:
-    """문서 전체를 다시 판정할 때 이 조각의 줄에서 닫은 지적 — 없으면 빈 글.
+    """문서 전체를 다시 판정할 때 이 조각의 줄에서 닫은 지적(행과 표현) — 없으면 빈 글.
 
     줄 단위 재판정(`rejudge_user`)만 닫은 지적을 실어, 이미 판정한 문서를 `--since` 없이 다시 부르면 앞서 닫은
     지적을 판정기가 다시 짚었다(2026-12-15 대외 백서 검토 · 지적 37건 중 28건이 앞서 닫은 기록이 있는 줄,
     그 가운데 닫은 표현과 글자가 겹치는 것은 7건).
+    ⛔ 닫은 까닭을 싣지 않는다(2026-12-17) — 까닭까지 실으면 닫은 적 없는 줄의 결함도 덜 짚었다(「작성자 문체라
+       유지」 같은 글이 문서 전체의 방침처럼 읽힌 것으로 짐작). 문서 셋에 심은 약한 결함 63개의 회수율이 안 실으면
+       0.857, 까닭까지 실으면 0.798, 이 글로 실으면 0.893 이었다(쪽마다 네 번 · `docs/rule-candidates.md`).
+       글을 바꾸면 같은 시험을 다시 한다.
     ⛔ 닫은 줄의 것만 싣는다 — 같은 갈래라도 닫은 적 없는 줄의 지적은 막지 않는다(닫기는 지적 하나에만 듣는다).
     ⛔ 거르개가 아니다 — `before_after` 와 같다.
     """
     first, _, last = str(piece.get("label") or "").partition("-")
     if not (first.isdigit() and last.isdigit()):
         return ""
-    mine = [(n, r) for n, r in closed if int(first) <= n <= int(last)]
-    return "\n".join(["", ""] + closed_lines(mine)[1:]) if mine else ""
+    by: dict[int, list[str]] = {}
+    for n, r in closed:
+        phrase = " ".join(str(r.get("phrase") or "").split())
+        if len(phrase) > FULL_CLOSED_PHRASE:
+            phrase = phrase[:FULL_CLOSED_PHRASE] + "…"
+        if int(first) <= n <= int(last) and phrase and phrase not in by.setdefault(n, []):
+            by[n].append(phrase)
+    rows = [f"- {n}행 " + ", ".join(f"「{p}」" for p in ps) for n, ps in by.items() if ps]
+    return "\n".join(["", "", FULL_CLOSED_HEAD] + rows) if rows else ""
 
 
 def before_after(mine: list[int], info: dict[int, dict], closed: list[tuple[int, dict]] = (),

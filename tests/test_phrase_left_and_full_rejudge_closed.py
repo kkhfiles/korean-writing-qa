@@ -188,8 +188,29 @@ class FullRejudgeReadsClosedTests(_Base):
         fake = self.judge_with(FIX)
         users = self.users(fake)
         self.assertTrue(users)
-        self.assertTrue(all(NOTE in u and "「택하든」" in u for u in users),
+        self.assertTrue(all("- 3행 「택하든」" in u for u in users),
                         "문서 전체 재판정이 앞서 닫은 지적을 판정기 입력에 넣지 않았습니다")
+
+    def test_full_rejudge_leaves_out_the_reason_and_limits_the_scope(self) -> None:
+        # 닫은 까닭까지 실으면 닫은 적 없는 줄의 결함도 덜 짚었다(2026-12-17 측정)
+        self.judge_with(FIX)
+        judge.dismiss(self.doc, 3, "대상아님", NOTE)
+        users = self.users(self.judge_with(FIX))
+        self.assertTrue(users)
+        self.assertTrue(all(NOTE not in u and judge.FULL_CLOSED_HEAD in u for u in users))
+
+    def test_line_rejudge_still_sends_the_reason(self) -> None:
+        # 줄 단위 재판정은 그 줄만 보므로 까닭까지 싣는다 — 2026-12-17 에 바꾸지 않은 길
+        got = judge.closed_lines([(3, {"phrase": "택하든", "reason": "대상아님", "note": NOTE})])
+        self.assertIn(NOTE, " ".join(got))
+
+    def test_note_lists_each_phrase_once_and_cuts_long_ones(self) -> None:
+        long = "가" * (judge.FULL_CLOSED_PHRASE + 20)
+        rows = [(3, {"phrase": "택하든"}), (3, {"phrase": "택하든"}), (3, {"phrase": long}),
+                (4, {"phrase": " "}), (9, {"phrase": "밖"})]
+        got = judge.full_closed_note({"label": "1-5"}, rows).splitlines()[-1]
+        self.assertEqual("- 3행 「택하든」, 「" + long[:judge.FULL_CLOSED_PHRASE] + "…」", got)
+        self.assertEqual("", judge.full_closed_note({"label": "1-5"}, rows[3:]))
 
     def test_full_rejudge_sends_closed_findings_of_an_edited_line(self) -> None:
         # 닫은 뒤 그 줄의 다른 말을 고친 경우 — 줄 단위 재판정과 같이 글자가 절반 넘게 같은 줄에 싣는다
@@ -197,7 +218,7 @@ class FullRejudgeReadsClosedTests(_Base):
         judge.dismiss(self.doc, 3, "대상아님", NOTE)
         self.write(KEPT)
         fake = self.judge_with(FIX)
-        self.assertTrue(all(NOTE in u for u in self.users(fake)))
+        self.assertTrue(all("- 3행 「택하든」" in u for u in self.users(fake)))
 
     def test_first_judgment_input_is_unchanged(self) -> None:
         # 닫은 기록이 없으면 입력은 탐침과 같다(잰 것과 도는 것이 같아야 한다)
