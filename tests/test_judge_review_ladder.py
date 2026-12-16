@@ -21,7 +21,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import judge_layer2 as judge  # noqa: E402
 
 try:
-    from llm_playbook import credits as lp_credits, engine_state, models as lp_models  # noqa: E402
+    from llm_playbook import (credits as lp_credits, engine_state, ladder as lp_ladder,  # noqa: E402
+                              models as lp_models)
     HAS_REVIEW = "review" in lp_models.ladders()
 except Exception:  # noqa: BLE001 — 사다리가 없는 PC 에서는 이 시험을 건너뛴다
     HAS_REVIEW = False
@@ -114,6 +115,57 @@ class JudgeReviewLadderTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "codex"):
             self.wrap("codex", fake)(model="astra-medium", system="s", user="u", timeout=10)
         self.assertEqual(fake.calls, [], "보류할 모델(astra)인데 불렀습니다")
+
+    def open_credits(self, answer=None, error=None):
+        """크레딧이 열린 PC — 크레딧 호출 함수를 가짜로 바꾸고 무엇으로 불렀는지 적는다."""
+        seen = []
+
+        def fake(name):
+            def call(alias, system, user, timeout, effort, max_tokens, **kw):
+                seen.append((name, alias, max_tokens))
+                if error is not None:
+                    raise error
+                return answer or "[]", "gpt-sol", {"cost_usd": 0.12, "usage": {"output_tokens": 5}, "billing": "api:시험"}
+            return call
+        for x in (patch.dict(lp_ladder.CREDIT_ADAPTERS, {"claude": fake("claude"), "codex": fake("codex")}),
+                  patch.object(lp_credits, "wants", lambda *a, **kw: True),
+                  patch.object(lp_credits, "expiring_only", lambda *a, **kw: False)):
+            x.start()
+            self.addCleanup(x.stop)
+        return seen
+
+    def test_크레딧이_열려도_Claude_판정은_구독으로_정한_깊이로(self):
+        """(2026-12-16) 크레딧 단계가 판정기의 호출 함수를 건너뛰어, 깊이 지정 없이 API 크레딧으로 나갔다."""
+        seen = self.open_credits()
+        fake = FakeClient({"text": "[]", "model": "claude-opus-x", "usage": {}, "billing": "subscription"})
+        r = self.wrap("claude", fake)(model="opus", effort="low", system="s", user="u", timeout=10)
+        self.assertEqual(seen, [], "Claude 판정이 크레딧으로 나갔습니다")
+        self.assertEqual([(c["model"], c["effort"]) for c in fake.calls], [("opus", "low")])
+        self.assertEqual(r["billing"], "subscription")
+
+    def test_Claude_구독이_막혀도_크레딧으로_넘기지_않는다(self):
+        seen = self.open_credits()
+        self.blocked["claude"] = {"kind": "usage", "until": 1_900_000_000}
+        with self.assertRaisesRegex(RuntimeError, "claude limited"):
+            self.wrap("claude", FakeClient({"text": "[]"}))(model="opus", system="s", user="u", timeout=10)
+        self.assertEqual(seen, [])
+
+    def test_GPT_판정은_크레딧으로_판정기가_정한_모델과_깊이로(self):
+        """(2026-12-16) sol-high 를 부탁했는데 크레딧 단계가 등급 칸의 sol-medium 으로 불렀다."""
+        seen = self.open_credits()
+        fake = FakeClient({"text": "[]", "model": "gpt-sol", "usage": {}})
+        r = self.wrap("codex", fake)(model=judge.CODEX_MODEL, system="s", user="u", max_tokens=12000, timeout=10)
+        self.assertEqual(seen, [("codex", judge.CODEX_MODEL, 12000)])
+        self.assertEqual(fake.calls, [], "크레딧이 답했는데 구독까지 불렀습니다")
+        self.assertEqual((r["billing"], r["cost_usd"]), ("api:시험", 0.12))
+
+    def test_GPT_크레딧이_끝나면_구독으로_같은_모델을_부른다(self):
+        seen = self.open_credits(error=lp_credits.NoCredit("openai 쓸 키 없음"))
+        fake = FakeClient({"text": "[]", "model": "gpt-sol", "cost_usd": None, "usage": {}})
+        r = self.wrap("codex", fake)(model=judge.CODEX_MODEL, system="s", user="u", timeout=10)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual([c["model"] for c in fake.calls], [judge.CODEX_MODEL])
+        self.assertIsNone(r["cost_usd"])
 
     def test_판정기가_고른_클라이언트를_감싼다(self):
         client = (FakeClient({"text": "[]"}).call, "파서")

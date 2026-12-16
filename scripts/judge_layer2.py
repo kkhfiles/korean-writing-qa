@@ -1379,10 +1379,14 @@ def via_review(which: str, client):
     파일)은 부르지도 않고 「limited · 풀리는 시각」을 사유로 올린다. 한도로 실패하면 막힘을 적고 답하면
     지운다. 빈 답도 실패로 올린다(예전에는 지적 0건으로 지나갔다).
     사다리에 `review` 가 없는 옛 llm_playbook 이면 감싸지 않는다(예전과 같다).
+
+    **과금 경로**(2026-12-16 사용자 결정) — Claude 판정은 구독으로만, GPT 판정은 크레딧이 열려 있으면 크레딧 먼저.
+    사다리의 크레딧 단계는 `adapters` 의 구독용 함수를 거치지 않고 등급 칸의 별칭으로 부른다. 그래서 sol-high 를
+    부탁해도 sol-medium 으로, Claude 는 깊이 없이 크레딧으로 나갔다. 크레딧 단계에도 판정기가 정한 모델을 넘긴다.
     """
     try:
         from llm_playbook import models as lp_models
-        from llm_playbook.ladder import ask
+        from llm_playbook.ladder import CREDIT_ADAPTERS, ask
         if "review" not in lp_models.ladders():
             return client
     except Exception:
@@ -1398,13 +1402,20 @@ def via_review(which: str, client):
             raw.update({k: r[k] for k in ("stop_reason", "billing") if r.get(k)})
             return r.get("text") or "", r.get("model") or model, {"cost_usd": r.get("cost_usd"),
                                                                     "usage": r.get("usage")}
+
+        def credit_adapter(_alias, system_, user_, timeout_, _effort, max_tokens_, **extra):
+            text, real, meta = CREDIT_ADAPTERS[which](model, system_, user_, timeout_, kw.get("effort"), max_tokens_,
+                                                      **extra)
+            raw.update(billing=meta.get("billing"), cost_usd=meta.get("cost_usd"))
+            return text, real, meta
         # 등급은 칸을 고르는 데만 쓴다 — 실제 모델은 위 `model` 이고 칸 별칭은 안 쓴다. 다만 칸의 별칭으로 사용량
         # 보류(reserve · astra 칸만 GPT 5시간 사용률을 봄)를 가르므로, 부를 모델이 든 등급의 칸을 고른다 — 첫 등급을
         # 고르면 sol-high 를 부르면서 astra 칸으로 막혔다(2026-10-20 llm-playbook c4ded67 뒤 시험이 깨짐)
         tier = model if lp_models.tier_of(model) else next(iter(lp_models.tiers()))
         r = ask(tier, user, system=system, vendors=(which,), ladder="review",
                 max_tokens=max_tokens,
-                timeout=timeout, label="2층 판정", adapters={which: adapter}, ready=lambda _b: (True, ""))
+                timeout=timeout, label="2층 판정", ready=lambda _b: (True, ""),
+                adapters={which: adapter, f"{which}:credits": credit_adapter}, credit_vendors=("codex",))
         if not r["ok"]:
             until = r.get("until")
             when = time.strftime(" · %m-%d %H:%M 풀림", time.localtime(until)) if until else ""
