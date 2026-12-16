@@ -23,6 +23,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -168,6 +169,45 @@ class LoopTests(_Base):
         self.assertEqual(len(got["rounds"]), 1)
 
 
+class ConsistencyOnTests(_Base):
+    """명령줄 기본값(글 단위 일관성 질문 켜짐)으로 돌린 벤치 — 위 시험들은 줄마다 내는 판정만 보려고 끈다.
+
+    (2026-12-17) 시험 실행기가 이 질문을 모든 시험에서 꺼 두어, 기본값에서만 나는 아래 두 결함이 한 달 동안 안 보였다.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        on = mock.patch.dict(os.environ, {judge.CONSISTENCY_ENV: "on"})
+        on.start()
+        self.addCleanup(on.stop)
+
+    def session(self, name: str, replies, reuse0=None, fail_at=None) -> tuple[dict, Scripted]:
+        fake = Scripted(replies, fail_at=fail_at)
+        got = bench.run_session(self.dir / name, FLAGGED, CLEAN, [], "batch", max_calls=20, backend=fake.pair(),
+                                reuse0=reuse0)
+        return got, fake
+
+    def test_round0_is_reused_with_its_consistency_call(self) -> None:
+        self.session("a", [ROUND0, [], [], []])
+        got, fake = self.session("b", [[], []], reuse0=self.dir / "a")
+        self.assertTrue(got["total"]["완주"])
+        self.assertEqual(0, got["rounds"][0]["호출"], "0회차를 다시 불렀습니다")
+        self.assertIn("기준 판", fake.calls[0]["user"], "첫 호출이 재판정이 아닙니다")
+
+    def test_round0_under_another_consistency_question_is_refused(self) -> None:
+        self.session("a", [ROUND0, [], [], []])
+        with mock.patch.object(judge, "CONSISTENCY_SYSTEM", judge.CONSISTENCY_SYSTEM + " 새 항목"):
+            with self.assertRaises(ValueError):
+                self.session("b", [[], []], reuse0=self.dir / "a")
+
+    def test_a_failed_consistency_call_leaves_an_unfinished_run(self) -> None:
+        got = bench.run_once(self.dir / "once", FLAGGED, CLEAN, "all", rounds=6,
+                             backend=Scripted([ROUND0, ROUND1], fail_at=2).pair())
+        self.assertEqual((False, "실패"), (got["total"]["완주"], got["total"]["종료"]))
+        got, _ = self.session("sess", [ROUND0, []], fail_at=2)
+        self.assertEqual((False, "실패"), (got["total"]["완주"], got["total"]["종료"]))
+
+
 class LimitWatchTests(unittest.TestCase):
 
     def test_usage_rates_are_picked_from_the_sdk_events(self) -> None:
@@ -252,7 +292,6 @@ class SessionTests(_Base):
         self.assertLessEqual(len(fake.calls), 2)
 
     def test_work_left_open_is_not_reported_as_done(self) -> None:
-        from unittest import mock
         with mock.patch.object(bench, "process", return_value=0):
             fake = Scripted([ROUND0])
             got = bench.run_session(self.dir / "run", FLAGGED, CLEAN, [], "batch", max_calls=5, backend=fake.pair())

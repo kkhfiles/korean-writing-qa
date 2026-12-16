@@ -165,8 +165,12 @@ def copy_round0(source: Path, folder: Path, doc: Path) -> Path:
     if any(r.get("targets") is not None for r in first):
         raise ValueError(f"0회차 기록을 못 가릅니다 — {source}")
     now = hashlib.sha256(judge.probe.rules_for("guided").encode("utf-8")).hexdigest()[:12]   # 판정기의 rules 와 같은 식
-    if any(r.get("rules") != now for r in first):
-        raise ValueError(f"판단 규칙이 바뀐 뒤의 실행이 아닙니다(규칙 {first[0].get('rules')} · 지금 {now}) — {source}")
+    for r in first:
+        # 글 단위 일관성 질문은 질문문이 따로라 제 규칙과 견준다 — 줄 판정의 규칙과 견주면 늘 거절됐다(2026-12-17)
+        want = judge.consistency_rules() if r.get("context") == "consistency" else now
+        if r.get("rules") != want:
+            raise ValueError(f"판단 규칙이 바뀐 뒤의 실행이 아닙니다({r.get('context')} 호출의 규칙 {r.get('rules')}, "
+                             f"지금 {want}) — {source}")
     key = coverage.doc_key(doc)
     for r in first:
         r.update(doc=str(doc), key=key, at=datetime.now().isoformat(timespec="seconds"), when=time.time())
@@ -174,6 +178,14 @@ def copy_round0(source: Path, folder: Path, doc: Path) -> Path:
     out = folder / "round0.json"
     out.write_text((source / "round0.json").read_text(encoding="utf-8"), encoding="utf-8")
     return out
+
+
+def consistency_failed(calls: list[dict]) -> bool:
+    """글 단위 일관성 질문이 실패했나 — 판정기는 알리기만 하고 0 으로 끝나므로, 종료 코드만 보면 완주로 센다.
+
+    그 회차는 지적이 빠진 판정이라 비교에 넣지 않는다.
+    """
+    return any(c.get("context") == "consistency" and not c.get("ok") for c in calls)
 
 
 def with_effort(backend, state: dict):
@@ -342,6 +354,9 @@ def run_once(folder: Path, flagged: list[dict], clean: list[dict], policy: str =
                 break
             res = json.loads(out.read_text(encoding="utf-8"))[0]
             found, calls = res["findings"], res["calls"]
+            if consistency_failed(calls):
+                finished = False
+                break
             cur = doc.read_text(encoding="utf-8").splitlines()
             applied = skipped = own = reverted = clean_hits = 0
             now_written: dict[int, list[str]] = {}
@@ -594,6 +609,9 @@ def run_session(folder: Path, flagged: list[dict], clean: list[dict], edits: lis
                 finished, state = False, "실패"
                 break
             res = json.loads(out.read_text(encoding="utf-8"))[0]
+            if consistency_failed(res["calls"]):
+                finished, state = False, "실패"
+                break
             calls = [] if rnd == 0 and reuse0 else res["calls"]      # 실은 0회차는 이 실행이 부른 것이 아니다
             calls_total += len(calls)
             if rnd == 0:

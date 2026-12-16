@@ -2120,6 +2120,11 @@ JSON 배열 하나만. 찾은 것이 없으면 []. 항목마다
  "kind": "개수|제목과 내용|이름과 용어|수치와 사실|단정과 예외|가리킨 내용 없음|약속과 안내", "why": "무엇이 어떻게 안 맞는지 한두 문장", "fix": "고친 말(그 줄 phrase 자리에 넣을 말, 정할 수 없으면 빈 문자열)"}"""
 
 
+def consistency_rules() -> str:
+    """일관성 질문문의 해시 — 줄마다 내는 판정의 `rules` 와 같은 자리에 남겨 0회차를 다시 실을 때 대조한다."""
+    return hashlib.sha256(CONSISTENCY_SYSTEM.encode("utf-8")).hexdigest()[:12]
+
+
 def consistency_pass(path: Path, lines: list[str], backend, model: str, timeout: float,
                      want: set[int] | None, found: list[dict]) -> tuple[list[dict], dict]:
     """글 단위 일관성 질문 — (새 지적, 판정 기록 한 줄). 재판정이면 고친 줄이 낀 어긋남만 남긴다.
@@ -2132,7 +2137,7 @@ def consistency_pass(path: Path, lines: list[str], backend, model: str, timeout:
     started = time.time()
     row = {"at": datetime.now().isoformat(timespec="seconds"), "when": started, "doc": str(path),
            "key": coverage.doc_key(path), "model": model, "context": "consistency", "seen": [],
-           "lines": f"1-{len(lines)}"}
+           "rules": consistency_rules(), "lines": f"1-{len(lines)}"}
     try:
         r = call_messages(model=model, system=CONSISTENCY_SYSTEM, user="문서:\n\n" + numbered(lines, 1),
                           max_tokens=12000, temperature=0, timeout=timeout)
