@@ -74,6 +74,7 @@
 
 - **전역 자산을 고쳤으면 `python install.py`** — 설치본이 어긋나면 다른 프로젝트에서 이전 버전이 돈다.
 - **시험은 `python -X utf8 scripts/run_tests.py`** — 전체 출력은 로그 파일에 두고 실패한 시험 이름과 합계만 낸다. 일부만 돌릴 때는 모듈 이름을 넘긴다(`… run_tests.py tests.test_x`). `unittest` 출력을 파이프나 `tail` 로 자르지 않는다 — 종료 코드가 가려지고 실패 이름이 사라져 9분짜리 전체 시험을 다시 돌렸다(2026-10-30).
+- **개인 설정이나 명령줄 기본값을 꺼야 하는 시험은 그 모듈이 스스로 끈다** (2026-12-17) — `from personal_settings_off import setUpModule, tearDownModule`. 실행기나 CI 의 환경 변수로 한꺼번에 끄지 않는다. 실행기만 끄던 때는 같은 커밋이 실행 방법에 따라 통과하거나 47건 실패했고, 기본값에서만 나는 벤치 결함 둘이 가려졌다. 새로 설정에 기대는 시험은 CI 의 개인 설정 조합(`settings: personal`)이 잡는다.
 - **공개 저장소이므로 발행 전 `python -X utf8 scripts/check_publish_safety.py`** — 사람 이름·고객사는 저장소 밖 목록으로 본다.
 - **push 한 뒤 GitHub 전체 시험 결과까지 확인한다** (2026-11-06 사용자 승인) — `python -X utf8 scripts/wait_ci.py` 를 백그라운드로 실행하고, 끝나면 결과를 보고한다(실패면 시험 이름). 이 PC 의 전체 시험 통과는 CI 통과가 아니다 — 개인 항목 스위치와 Claude 설치에 기대던 시험 다섯 개 때문에 CI 가 나흘 동안 실패한 채 커밋이 쌓였다(11-02~11-05). Claude Code 는 push 직후 훅(`.claude/settings.json`)이 이 명령을 알린다.
 - **표현 하나를 짚어 주면 그 하나만 고치지 않음** — 같은 갈래를 전수로 찾고 대장(`data/cases/flagged-rounds.jsonl`)에 올린다.
