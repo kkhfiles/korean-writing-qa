@@ -1548,8 +1548,10 @@ def spelling_list():
             wrong, right, scope, level, excepts, why = cells[:6]
             if not wrong or not right:
                 continue
+            if level == '개인' and not PROFILE:
+                continue        # 개인 항목 — 개인 설정이 있는 PC 에서만 주의로 낸다(`PROFILE_FILE`)
             scope = scope if scope in SPELL_SCOPES else '첫머리'
-            out.append((wrong, right, scope, 'warn' if level == '주의' else 'err',
+            out.append((wrong, right, scope, 'warn' if level in ('주의', '개인') else 'err',
                         tuple(e.strip() for e in excepts.split(',') if e.strip()), why))
         return out
     return []

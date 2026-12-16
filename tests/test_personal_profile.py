@@ -29,7 +29,7 @@ import probe_layer2_kinds as probe  # noqa: E402
 import repo_paths  # noqa: E402
 
 PROBE = ("---\nform: prose\n---\n\n# 점검 안내\n\n배치는 매일 밤 실행합니다.\n\n결과는 늘 같습니다.\n\n"
-         "의견을 받는 자리를 마련합니다.\n\n질문을 묻는 자리입니다.\n")
+         "의견을 받는 자리를 마련합니다.\n\n질문을 묻는 자리입니다.\n\n이 제품은 기능안전 표준을 따릅니다.\n")
 PERSONAL_ROWS = ("| 제품화 경로 |", "| 테스트를 만드는 데 공수가", "| 구축됐으나 합격 조건 미충족 |",
                  "| 사람 손으로 친 커밋도")
 
@@ -76,16 +76,27 @@ class LayerOneTests(unittest.TestCase):
 
     def test_on_flags_the_personal_items(self) -> None:
         out = check(PROBE, "on")
-        for word in ("「매일 밤」", "「늘」", "「받는 자리」", "「묻는 자리」"):
+        for word in ("「매일 밤」", "「늘」", "「받는 자리」", "「묻는 자리」", "「기능안전」 → 「기능 안전」"):
             self.assertIn(word, out)
 
     def test_off_keeps_only_the_common_ones(self) -> None:
         out = check(PROBE, "off")
-        for word in ("「매일 밤」", "「늘」"):
+        for word in ("「매일 밤」", "「늘」", "「기능안전」"):
             self.assertNotIn(word, out, f"개인 설정이 없는데 {word} 를 냈습니다")
         # 모임 뜻 「자리」는 개인 판정이지만 같은 어간의 은유를 못 갈라 끄지 않는다(검사기 JARI_OK 주석)
         for word in ("「받는 자리」", "「묻는 자리」"):
             self.assertIn(word, out, f"{word} 는 은유와 못 갈라 개인 설정과 무관하게 냅니다")
+
+
+    def test_functional_safety_is_a_warning_and_spares_names(self) -> None:
+        """「기능안전」은 발행을 막지 않는 주의다 — 조직 이름과 띄어 쓴 꼴은 안 잡는다(2026-12-16 사용자 판정)."""
+        head = "---\nform: prose\n---\n\n# 점검 안내\n\n"
+        out = check(head + "기능안전 심사와 기능안전용 도구를 준비합니다.\n", "on")
+        self.assertIn("[맞춤법 의심]", out)
+        self.assertNotIn("[맞춤법]", out)
+        for clean in ("기능 안전 심사를 준비합니다.", "기능안전전략팀과 기능안전팀이 검토합니다.",
+                      "한국기능안전협회에 문의합니다.", "「기능안전」은 원문 표기입니다."):
+            self.assertNotIn("「기능안전」 →", check(head + clean + "\n", "on"), clean)
 
 
 class SwitchTests(unittest.TestCase):
