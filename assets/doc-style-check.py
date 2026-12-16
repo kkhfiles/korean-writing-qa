@@ -2019,6 +2019,60 @@ def strip(x):
                   BLOCK_TAG.sub('\n', INLINE_BREAK.sub(' ', x))).strip()
 
 
+#: 긴 한 줄 판정 기준 — 화면에서 여러 줄로 접혀 한눈에 안 들어오는 길이(표시 글자 수)
+LONG_LINE_MAX = 120
+#: 마크다운 줄글 나열 패턴 — 4항목 쉼표 나열, 3항목 뒤 「등/및」, 4항목 이상 붙여 쓴 가운뎃점
+_ENUM_COMMA = re.compile(r'(?<!\d),\s+(?!\d)')
+_ENUM_TRAILING = re.compile(r'(?<!\d),\s+[^,]{1,24}(?<!\d),\s+[^,]{1,24}(?:\s+등\b|\s+및\s+)')
+_ENUM_MIDDOT = re.compile(r'[가-힣A-Za-z0-9]+(?:·[가-힣A-Za-z0-9]+){3,}')
+_URL_SPAN = re.compile(r'https?://\S+')
+_PAREN_SPAN = re.compile(r'\([^)]*\)|（[^）]*）')
+
+
+def plain_display_text(raw_text, for_enum=False):
+    """표시 기준으로 마크다운 링크·서식·태그·머리 기호를 걷어 낸다."""
+    s = html.unescape(strip(raw_text))
+    s = MD_LINK.sub(r'\1', s)
+    s = _URL_SPAN.sub('', s)
+    if for_enum:
+        s = CODE_SPAN.sub(' ', s)
+    s = re.sub(r'\*\*|__|`{1,3}|~~', '', s)
+    s = LIST_HEAD.sub('', s.strip(), count=1)
+    return ' '.join(s.split())
+
+
+def long_line_hit(raw_text):
+    """원문 인용·URL을 빼고도 120자를 넘기는 긴 한 줄이면 주의 사유를 낸다."""
+    if not raw_text or is_example(strip(raw_text)) or all_quoted(raw_text):
+        return None
+    plain = plain_display_text(raw_text)
+    if len(plain) <= LONG_LINE_MAX:
+        return None
+    outside_quotes = ' '.join(QUOTE_SPAN.sub('', plain).split())
+    if len(outside_quotes) <= LONG_LINE_MAX:
+        return None
+    return (f'{len(plain)}자({plain[:36]}…) — 화면에서 여러 줄로 접힌다 · '
+            '핵심 한 줄과 하위 항목이나 표로 나눌 것')
+
+
+def inline_list_hit(raw_text):
+    """문장 안에 3개 이상 항목을 쉼표·등·및·가운뎃점으로 이어 쓴 나열이면 주의 사유를 낸다."""
+    if not raw_text or is_example(strip(raw_text)) or all_quoted(raw_text):
+        return None
+    clean = plain_display_text(raw_text, for_enum=True)
+    clean = ' '.join(_PAREN_SPAN.sub(' ', QUOTE_SPAN.sub(' ', clean)).split())
+    hit = None
+    if len(_ENUM_COMMA.findall(clean)) >= 3:
+        hit = clean[:48]
+    else:
+        m = _ENUM_TRAILING.search(clean) or _ENUM_MIDDOT.search(clean)
+        if m:
+            hit = m.group(0)[:48]
+    if not hit:
+        return None
+    return f'({hit}…) — 나열을 문장에 이어 쓰지 말고 불릿·하위 목록이나 표로 나눌 것'
+
+
 def drop_tail(t):
     """꼬리 괄호·상호참조·강조 표시를 뗀다 — 「…남는다 (부록 E)」의 서술형을 가리지 않도록.
 
@@ -2246,6 +2300,19 @@ def scan_html(path, relaxed=False, form=None, rules=None):
     body = '\n'.join(l for l in raw.split('\n') if len(l) < 800)
     body = re.sub(r'<style.*?</style>', ' ', body, flags=re.S)
     body = re.sub(r'<script.*?</script>', ' ', body, flags=re.S)   # 코드는 문서가 아니다
+    # 가독성 검사용 원본 조각 — `<code>` 가 `code` 4자로 줄기 전의 표시 글자 길이를 보존한다.
+    layout_body = re.sub(r'<!--.*?-->', ' ', body, flags=re.S)
+    for tag_blk in ('table', 'blockquote', 'pre', 'svg'):
+        layout_body = re.sub(rf'<{tag_blk}\b[^>]*>.*?</{tag_blk}>', ' ', layout_body, flags=re.S | re.I)
+    # <li> 안에 중첩된 <ul>/<ol> 이 있으면 바깥 <li> 만 잘라 재어 이중 계수를 막는다.
+    _li_pat = re.compile(r'<li(?:\s[^>]*)?>(.*?)(?=<li[\s>]|</li>|<[uo]l[\s>]|</[uo]l>)', re.S | re.I)
+    _layout_enum = re.sub(r'(<code[^>]*>).*?(</code>)', r'\1code\2', layout_body, flags=re.S | re.I)
+    _layout_chunks = _li_pat.findall(layout_body)
+    _layout_chunks_enum = _li_pat.findall(_layout_enum)
+    _no_li = _li_pat.sub(' ', layout_body)
+    _no_li_enum = _li_pat.sub(' ', _layout_enum)
+    _layout_chunks += re.findall(r'<(?:p|dd)(?:\s[^>]*)?>(.*?)</(?:p|dd)>', _no_li, re.S | re.I)
+    _layout_chunks_enum += re.findall(r'<(?:p|dd)(?:\s[^>]*)?>(.*?)</(?:p|dd)>', _no_li_enum, re.S | re.I)
     # 코드는 문서가 아니다 — 마크다운은 코드펜스와 인라인 코드를 처음부터 뺐는데
     # HTML 경로만 안 빼서 **같은 내용이 형식에 따라 다르게 판정됐다**(2026-09-07).
     # 제목 검사(09-02)·문단 검사(09-04)에 이어 세 번째로 같은 모양의 결함이다.
@@ -2666,6 +2733,14 @@ def scan_html(path, relaxed=False, form=None, rules=None):
     # 자기 형식을 들고 있게 한다. 플래그가 오면 그쪽이 이긴다(그 자리에서 뒤집어 봄).
     for msg in middot_errors(path, raw, numbered=False):
         err.append(('띄어 쓴 가운뎃점', msg))
+    for chunk in _layout_chunks:
+        msg = long_line_hit(chunk)
+        if msg:
+            warn.append(('긴 한 줄', msg))
+    for chunk in _layout_chunks_enum:
+        msg = inline_list_hit(chunk)
+        if msg:
+            warn.append(('텍스트 이어쓰기 나열', msg))
     # 형식을 안 적은 HTML 도 판별한다 — 줄 단위 산문 비율은 태그 때문에 못 재서 지적 쏠림만 본다.
     # 개조식으로 보는 설정이면 산문 물음은 더하지 않는다(HTML 에는 원래 형식 물음이 없었다).
     # 공지 판별은 인사말과 맺음말만 본다(2026-10-30) — 줄 비율이 없어도 첫 문단과 끝 문단은 읽힌다.
@@ -2715,6 +2790,7 @@ FORM_ONLY_STRUCTURED = {
     # `test_global_checker_form.py` 가 「제목」·「진입점」으로 시작하는 갈래를
     # RULE_GROUPS 에서 뽑아 이 집합과 대조한다. 새 갈래가 늘면 거기서 걸린다.
     '진입점 형태 확인',
+    '긴 한 줄', '텍스트 이어쓰기 나열',
 }
 #: `app` — **문서가 아니라 화면**(2026-10-06). 업무 보드 같은 화면은 `<h1>` 이 문서
 #: 제목이 아니라 머리 띠(제품 이름 · 날짜)이고, 그 아래에 「이 문서를 읽고 무엇을 하게
@@ -2933,7 +3009,8 @@ def form_spared(form):
     if form == 'prose':
         return FORM_ONLY_STRUCTURED
     if form == 'app':
-        return {k for k in ALL_KINDS if k.startswith(('제목', '진입점'))} | {'서술형 문단'}
+        return {k for k in ALL_KINDS if k.startswith(('제목', '진입점'))} | {
+            '서술형 문단', '긴 한 줄', '텍스트 이어쓰기 나열'}
     if form == 'notice':
         # 첫 줄은 인사말 자리다 — 인사말과 맺음말 문단의 서술형은 `drop_notice_frame` 이 뺀다
         return {k for k in ALL_KINDS if k.startswith('진입점')}
@@ -2985,6 +3062,7 @@ RULE_GROUPS = {
         '진입점 없음', '진입점 서술형', '진입점 명사형 위반', '진입점 형태 확인',
         '스캔 가치 없는 라벨', '반복 블록 라벨 불일치', '해설을 인용 부호로 씀',
         '절 번호로 가리킴', '문장 끝 괄호 속 이름',
+        '긴 한 줄', '텍스트 이어쓰기 나열',
     ]),
     '안내': ('지적이 아니라 물음 — 형식을 안 적은 문서에 한 줄', [
         '형식 미표기', '코드 블록 안 배포 문구',
@@ -3014,7 +3092,10 @@ INSTRUCTION_DIRS = re.compile(r'[\\/](?:\.claude|\.agents|skills)[\\/]')
 #: 「낯선 사내 용어」도 뺀다 — 지시 파일에서는 정해 둔 내부 용어다(2026-10-06 · 정본).
 #: 「「~가 아니라」 반복」도 뺀다 — 지시 파일은 「대체가 아니라 별도로 추가」처럼 구분을
 #: 세우는 글이라 밀도가 원래 높다(전역 지시 파일 본문 1만 자당 9.6 · 2026-10-23 실측).
-INSTRUCTION_SPARED = {'반말 서술형', '낯선 사내 용어', '「~가 아니라」 반복', '머리말 되풀이'}
+INSTRUCTION_SPARED = {
+    '반말 서술형', '낯선 사내 용어', '「~가 아니라」 반복', '머리말 되풀이',
+    '긴 한 줄', '텍스트 이어쓰기 나열',
+}
 #: Claude Code 작업 트리 — `<저장소>/.claude/worktrees/<이름>/`. 그 아래는 **저장소 사본**
 #: 이지 설정이 아니다. 떼고 남은 저장소 안 경로로 `.claude/` 를 본다.
 #: ⛔ 안 떼면 작업 트리 안의 문서가 통째로 지시 파일로 분류돼 반말을 안 봤다 — 같은
@@ -3200,7 +3281,7 @@ def list_rules():
     print(f'\n산문이 뼈대인 문서(소개 글·발표 대본·설명문)는 설정이 아니라 머리말에 한 줄 —')
     print('    form: prose')
     print(f'개조식을 전제한 {len(FORM_ONLY_STRUCTURED)}갈래가 통째로 빠진다 '
-          '— 서술형 종결·서술형 문단·제목 셋·진입점 넷.')
+          '— 서술형 종결·서술형 문단·제목 셋·진입점 넷·긴 한 줄·텍스트 이어쓰기 나열.')
     print('\n문서가 아니라 화면(업무 보드 등)이면 `<meta name="form" content="app">` —')
     print('제목·진입점·서술형 문단만 빠지고 낱말·문장 갈래는 그대로 본다.')
 
@@ -3750,6 +3831,35 @@ def scan_md(path, relaxed=False, form=None, rules=None):
     #    「여기에 저장하고 거기에서 확인」은 이름을 **둘** 붙여야 하는데 한 건으로
     #    접혀 HTML(2건)과 갈렸다. 그 갈래만 발췌까지 열쇠에 넣는다.
     #    맞춤법도 낱말마다 고친다 — 「됬다」와 「역활」이 한 줄에 있으면 두 건이다(2026-11-02).
+    in_comment = False
+    in_svg = False
+    for n, line in body:
+        s = line.strip()
+        if in_comment:
+            if '-->' in s:
+                in_comment = False
+            continue
+        if in_svg:
+            if '</svg>' in s.lower():
+                in_svg = False
+            continue
+        if s.startswith('<!--'):
+            if '-->' not in s:
+                in_comment = True
+            continue
+        if s.lower().startswith('<svg'):
+            if '</svg>' not in s.lower():
+                in_svg = True
+            continue
+        if not s or s.startswith(('#', '|', '>')) or PARA_SKIP.match(s) or is_example(s):
+            continue
+        msg = long_line_hit(line)
+        if msg:
+            warn.append((n, '긴 한 줄', msg))
+        msg_enum = inline_list_hit(line)
+        if msg_enum:
+            warn.append((n, '텍스트 이어쓰기 나열', msg_enum))
+
     PER_HIT = {'지시어 확인', '맞춤법', '맞춤법 의심'}
 
     def dedupe(items):
