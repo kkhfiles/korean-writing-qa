@@ -217,12 +217,14 @@ class FinalizeNoticeTests(unittest.TestCase):
     def test_the_test_does_not_touch_the_shared_state(self) -> None:
         """공용 파일을 쓰면 다음 실행이 깨지고 사람이 쓰는 훅까지 더럽힌다."""
         shared = repo_paths.installed("state", "doc-style-seen.json")
-        before = shared.read_text(encoding="utf-8") if shared.is_file() else ""
 
         self.call(self.publish(self.document("clean.md"), "s9"))
 
+        # 파일 전체를 앞뒤로 견주지 않는다 — 그 사이 다른 세션의 훅이 쓰면 깨진다(2026-12-17). 이 시험의 문서가
+        # 시험용 상태에만 있는지 본다(실행마다 폴더 이름이 다르다)
+        self.assertIn(self.work.name, self.state.read_text(encoding="utf-8"), "시험용 상태에 안 적혔습니다")
         after = shared.read_text(encoding="utf-8") if shared.is_file() else ""
-        self.assertEqual(before, after, "공용 상태 파일이 바뀌었습니다")
+        self.assertNotIn(self.work.name, after, "시험 문서가 공용 상태 파일에 적혔습니다")
 
 
 if __name__ == "__main__":
