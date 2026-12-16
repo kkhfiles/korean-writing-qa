@@ -192,17 +192,13 @@ class FullRejudgeReadsClosedTests(_Base):
                         "문서 전체 재판정이 앞서 닫은 지적을 판정기 입력에 넣지 않았습니다")
 
     def test_full_rejudge_leaves_out_the_reason_and_limits_the_scope(self) -> None:
-        # 닫은 까닭까지 실으면 닫은 적 없는 줄의 결함도 덜 짚었다(2026-12-17 측정)
+        # 적용 범위 없이 까닭까지 실은 앞 판은 닫은 적 없는 줄의 결함도 덜 짚었다(2026-12-17 측정)
+        # 줄 단위 재판정이 까닭을 싣는 것은 test_rejudge_cap 의 PromptTests 가 본다
         self.judge_with(FIX)
         judge.dismiss(self.doc, 3, "대상아님", NOTE)
         users = self.users(self.judge_with(FIX))
         self.assertTrue(users)
         self.assertTrue(all(NOTE not in u and judge.FULL_CLOSED_HEAD in u for u in users))
-
-    def test_line_rejudge_still_sends_the_reason(self) -> None:
-        # 줄 단위 재판정은 그 줄만 보므로 까닭까지 싣는다 — 2026-12-17 에 바꾸지 않은 길
-        got = judge.closed_lines([(3, {"phrase": "택하든", "reason": "대상아님", "note": NOTE})])
-        self.assertIn(NOTE, " ".join(got))
 
     def test_note_lists_each_phrase_once_and_cuts_long_ones(self) -> None:
         long = "가" * (judge.FULL_CLOSED_PHRASE + 20)
