@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -56,7 +57,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     prune(LOG_DIR, KEEP - 1)
-    log = LOG_DIR / time.strftime("tests-%Y%m%d-%H%M%S.log")
+    # 프로세스 번호까지 — 초까지만 적던 때는 같은 초에 시작한 둘이 한 파일에 써, 통과한 쪽이 옆의 실패를 제 결과로 냈다
+    log = LOG_DIR / time.strftime(f"tests-%Y%m%d-%H%M%S-{os.getpid()}.log")
     cmd = [sys.executable, "-X", "utf8", "-m", "unittest"]
     cmd += argv if argv else ["discover", "-s", "tests"]
     print(f"로그 — {log.as_posix()}", flush=True)
