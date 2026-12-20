@@ -2055,6 +2055,22 @@ def long_line_hit(raw_text):
             '핵심 한 줄과 하위 항목이나 표로 나눌 것')
 
 
+_LIST_LINE = re.compile(r'^( *)([-*+]|\d+[.)]) +\S')
+
+
+def list_indent_hit(prev_indent, indent):
+    """하위 목록이 상위보다 1~3칸만 들여쓰였으면 주의 사유를 낸다.
+
+    Python-Markdown 은 하위 목록을 4칸 들여쓰기로만 인식한다. 2칸이면 하위가 아니라 같은 단계로 평평하게 렌더링된다."""
+    if prev_indent is None or indent <= prev_indent:
+        return None
+    gap = indent - prev_indent
+    if gap >= 4:
+        return None
+    return (f'상위 항목보다 {gap}칸만 들여씀 — 하위 목록은 4칸 단위로 들여써야 '
+            '사이트 변환기가 하위 단계로 렌더링한다')
+
+
 def inline_list_hit(raw_text):
     """문장 안에 3개 이상 항목을 쉼표·등·및·가운뎃점으로 이어 쓴 나열이면 주의 사유를 낸다."""
     if not raw_text or is_example(strip(raw_text)) or all_quoted(raw_text):
@@ -3062,7 +3078,7 @@ RULE_GROUPS = {
         '진입점 없음', '진입점 서술형', '진입점 명사형 위반', '진입점 형태 확인',
         '스캔 가치 없는 라벨', '반복 블록 라벨 불일치', '해설을 인용 부호로 씀',
         '절 번호로 가리킴', '문장 끝 괄호 속 이름',
-        '긴 한 줄', '텍스트 이어쓰기 나열',
+        '긴 한 줄', '텍스트 이어쓰기 나열', '목록 들여쓰기',
     ]),
     '안내': ('지적이 아니라 물음 — 형식을 안 적은 문서에 한 줄', [
         '형식 미표기', '코드 블록 안 배포 문구',
@@ -3094,7 +3110,7 @@ INSTRUCTION_DIRS = re.compile(r'[\\/](?:\.claude|\.agents|skills)[\\/]')
 #: 세우는 글이라 밀도가 원래 높다(전역 지시 파일 본문 1만 자당 9.6 · 2026-10-23 실측).
 INSTRUCTION_SPARED = {
     '반말 서술형', '낯선 사내 용어', '「~가 아니라」 반복', '머리말 되풀이',
-    '긴 한 줄', '텍스트 이어쓰기 나열',
+    '긴 한 줄', '텍스트 이어쓰기 나열', '목록 들여쓰기',
 }
 #: Claude Code 작업 트리 — `<저장소>/.claude/worktrees/<이름>/`. 그 아래는 **저장소 사본**
 #: 이지 설정이 아니다. 떼고 남은 저장소 안 경로로 `.claude/` 를 본다.
@@ -3833,8 +3849,16 @@ def scan_md(path, relaxed=False, form=None, rules=None):
     #    맞춤법도 낱말마다 고친다 — 「됬다」와 「역활」이 한 줄에 있으면 두 건이다(2026-11-02).
     in_comment = False
     in_svg = False
+    in_fence = False
+    list_stack = []
     for n, line in body:
         s = line.strip()
+        if s.startswith('```'):
+            in_fence = not in_fence
+            list_stack = []
+            continue
+        if in_fence:
+            continue
         if in_comment:
             if '-->' in s:
                 in_comment = False
@@ -3851,6 +3875,19 @@ def scan_md(path, relaxed=False, form=None, rules=None):
             if '</svg>' not in s.lower():
                 in_svg = True
             continue
+        lm = _LIST_LINE.match(line.rstrip('\r\n'))
+        if lm:
+            ind = len(lm.group(1))
+            while list_stack and list_stack[-1] > ind:
+                list_stack.pop()
+            parent = list_stack[-1] if list_stack else None
+            msg_ind = list_indent_hit(parent, ind)
+            if msg_ind:
+                warn.append((n, '목록 들여쓰기', msg_ind))
+            if not list_stack or list_stack[-1] < ind:
+                list_stack.append(ind)
+        elif s and not s.startswith(('<', '|')) and not line.startswith(' '):
+            list_stack = []
         if not s or s.startswith(('#', '|', '>')) or PARA_SKIP.match(s) or is_example(s):
             continue
         msg = long_line_hit(line)

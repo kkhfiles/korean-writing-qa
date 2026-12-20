@@ -116,5 +116,30 @@ class LayoutReadabilityTests(unittest.TestCase):
         self.assertNotIn("텍스트 이어쓰기 나열", w_nested)
 
 
+    def test_list_indent_flags_under_four_spaces_only(self) -> None:
+        bad = {
+            "2칸": "- **상위 항목** — 요약\n  - 하위 항목 첫째\n  - 하위 항목 둘째\n",
+            "3칸 번호": "1. **상위 항목** — 요약\n   - 하위 항목 첫째\n",
+            "깊은 2칸": "- **상위** — 요약\n    - 하위\n      - 더 하위\n",
+        }
+        for label, body in bad.items():
+            with self.subTest(label=label):
+                _, md_w = self.scan(".md", MD_HEAD + body)
+                self.assertIn("목록 들여쓰기", md_w)
+        good = {
+            "4칸": "- **상위 항목** — 요약\n    - 하위 항목 첫째\n    - 하위 항목 둘째\n",
+            "8칸 단계": "- **상위** — 요약\n    - 하위\n        - 더 하위\n    - 하위 둘째\n",
+            "같은 단계": "- **첫째** — 요약\n- **둘째** — 요약\n",
+            "펜스 안": "```\n- 가\n  - 나\n```\n",
+            "HTML 주석 안": "<!--\n- 가\n  - 나\n-->\n",
+        }
+        for label, body in good.items():
+            with self.subTest(label=label):
+                _, md_w = self.scan(".md", MD_HEAD + body)
+                self.assertNotIn("목록 들여쓰기", md_w)
+        _, inst_w = self.scan(".md", MD_HEAD + bad["2칸"], name="CLAUDE")
+        self.assertNotIn("목록 들여쓰기", inst_w)
+
+
 if __name__ == "__main__":
     unittest.main()
