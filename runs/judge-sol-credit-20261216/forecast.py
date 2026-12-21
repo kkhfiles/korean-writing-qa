@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import json  # noqa: E402
 import m2_extra  # noqa: E402
+import sol_credit  # noqa: E402
 import real_use  # noqa: E402
 from m2_d2 import bench_inject  # noqa: E402
 
@@ -23,8 +24,9 @@ money = lambda i, o: (i * real_use.IN + o * real_use.OUT) / 1e6  # noqa: E731
 already = sum(money(judge.input_total(r), r.get("output_tokens") or 0) for r in sol)
 tot = lambda n, k: sum(m2_extra.read(d, s, n)[k] for d in docs for s in ("clean", "injected"))  # noqa: E731
 base = "l2-opus-low-1216"
+left = sol_credit.spent_today()["workdays_left"]   # 장부가 센 만료 전 남은 업무일
 print(f"기록이 있는 날 {days}일 · Claude 판정 {len(claude)}회 · sol 판정 {len(sol)}회(환산 {already:.2f}달러, 하루 {already / days:.2f})")
-for arm in ("sol-low", "sol-high"):
+for arm in ("sol-low", "sol-medium", "sol-high"):
     n = f"l2-{arm}-1216"
     ri, ro = tot(n, "in_tok") / tot(base, "in_tok"), tot(n, "out_tok") / tot(base, "out_tok")
     moved = sum(money(judge.input_total(r) * ri, (r.get("output_tokens") or 0) * ro) for r in claude)
@@ -40,4 +42,4 @@ for arm in ("sol-low", "sol-high"):
         g[1] += money(judge.input_total(r) * k[0], (r.get("output_tokens") or 0) * k[1])
     v = [g[1] for g in jobs]
     print(f"{arm}: 입력 비율 {ri:.2f} · 출력 비율 {ro:.2f} · Claude 판정을 옮기면 {moved:.2f}달러 · 모두 합쳐 하루 {(moved + already) / days:.2f}달러 · "
-          f"9 업무일 {(moved + already) / days * 9:.0f}달러 · 문서 작업 한 건 중앙값 {real_use.q(v, .5):.2f} · 90번째 {real_use.q(v, .9):.2f}")
+          f"남은 업무일 {left:g}일 {(moved + already) / days * left:.0f}달러 · 문서 작업 한 건 중앙값 {real_use.q(v, .5):.2f} · 90번째 {real_use.q(v, .9):.2f}")

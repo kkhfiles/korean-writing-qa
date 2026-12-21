@@ -2471,7 +2471,12 @@ def show(result: dict) -> None:
     tout = sum(c.get("output_tokens") or 0 for c in calls)
     # Codex 는 금액을 안 준다 — 0.00달러로 찍으면 공짜로 읽힌다
     priced = any(c.get("cost_usd") is not None for c in calls)
-    money = (f"환산 {cost:.2f}달러(구독 · 청구액 아님)" if priced
+    # GPT 크레딧으로 나간 호출은 실제로 청구된다(2026-12-16 판정기크레딧) — 구독 환산과 나눠 적는다
+    paid = sum(c.get("cost_usd") or 0 for c in calls if str(c.get("billing") or "").startswith("api:"))
+    parts = [f"API 크레딧 {paid:.2f}달러(청구액)"] if paid else []
+    if priced and (cost - paid > 0 or not paid):
+        parts.append(f"환산 {cost - paid:.2f}달러(구독 · 청구액 아님)")
+    money = (" · ".join(parts) if parts
              else "금액 없음(Codex 구독 · 토큰만 기록)" if calls else "호출 없음")
     print(f"── 2층 판정 · {Path(result['doc']).name} · 지적 {len(result['findings'])}건 · "
           f"호출 {len(calls)}회 · {secs:.0f}초 · 토큰 입력 {tin:,} · 출력 {tout:,} · {money}")

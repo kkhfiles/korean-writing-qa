@@ -118,6 +118,16 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(0.25, rows[0]["cost_usd"])
         self.assertIn("청구액 아님", out, "환산 금액이 청구액이 아니라고 밝혀야 합니다")
 
+    def test_credit_cost_is_not_shown_as_subscription(self) -> None:
+        """(2026-12-17) GPT 크레딧으로 나간 판정이 「구독 · 청구액 아님」으로 찍혔다 — 실제로 청구되는 돈이다."""
+        fake = FakeBackend(reply=[{"line": 3, "phrase": "알 수", "category": "c", "fix": "파악할 수"}])
+        real = fake.call
+        fake.call = lambda **kw: {**real(**kw), "billing": "api:시험키"}
+        rc, out = self.run_main([str(self.doc("# 제목\n\n원인을 알 수 없었습니다.\n"))], backend=fake.pair())
+        self.assertEqual(0, rc)
+        self.assertNotIn("청구액 아님", out)
+        self.assertIn("API 크레딧 0.25달러", out)
+
     def test_a_failed_call_is_logged_and_reported(self) -> None:
         """실패한 호출도 남긴다 — 시간은 들었다. 통과처럼 조용하지 않다."""
         rc, out = self.run_main([str(self.doc("본문입니다.\n"))], backend=FakeBackend(fail=True).pair())
