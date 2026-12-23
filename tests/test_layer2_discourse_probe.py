@@ -89,5 +89,23 @@ class RulesAtTests(unittest.TestCase):
         self.assertIn(probe.kinds.STEP_TITLE, skill)
 
 
+class StructuredCarrierTests(unittest.TestCase):
+    """개조식 사례(2026-12-23) — 문서에 실제로 심겼고, 갈래가 9단계에 적혀 있어야 한다."""
+
+    def test_every_case_is_planted_once_and_paired(self) -> None:
+        cases, doc = probe.load_structured(), probe.structured_document()
+        for c in cases:
+            self.assertEqual(1, doc.splitlines().count(c["sentence"])
+                             + doc.splitlines().count("    " + c["sentence"]), c["id"])
+            self.assertIn(c["text"], c["sentence"], c["id"])
+        for n in {c["pair"] for c in cases}:
+            self.assertEqual({"finding", "clean"}, {c["expect"] for c in cases if c["pair"] == n})
+
+    def test_every_kind_is_written_in_the_skill(self) -> None:
+        body = probe.kinds.step_body(probe.kinds.SKILL_MD.read_text(encoding="utf-8"), probe.kinds.STEP_TITLE)
+        for kind in {c["kind"] for c in probe.load_structured()}:
+            self.assertIn(f"**{kind}**", body)
+
+
 if __name__ == "__main__":
     unittest.main()

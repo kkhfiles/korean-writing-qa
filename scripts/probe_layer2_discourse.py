@@ -7,17 +7,18 @@
 **규칙 전후를 같은 문서로 견준다** — `--ref <커밋>` 이면 그 커밋의 규칙 글로 부른다(바꾸기 전).
 없으면 작업 트리의 규칙 글이다(바꾼 뒤). 규칙 외의 프롬프트는 판정기와 같다(`probe_layer2_kinds`).
 
-**운반 문서 둘**
+**운반 문서**
 
 | 이름 | 문서 | 재는 것 |
 |---|---|---|
 | `discourse` | `tests/fixtures/layer2-discourse/cases.jsonl` 로 조립한 발표 원고 | 사례 줄 회수 · 정상 짝 줄 지적 |
+| `structured` | `tests/fixtures/layer2-structured/cases.jsonl` 로 조립한 개조식 문서 | 개조식 값과 소제목 사례 줄 회수 · 정상 짝 줄 지적 |
 | `kinds` | `tests/fixtures/layer2-kinds/carrier.md` | 대장 2층 몫과 예비 회수 · 전체 지적 수(비악화 확인) |
 
 **사례는 지어 쓴 것이다** — 원래 원고는 사내 문서라 같은 꼴로 새로 지었다. 사람이 짚은 원문이 아니므로
 못 잡았을 때의 무게가 대장보다 가볍다.
 
-    python -X utf8 scripts/probe_layer2_discourse.py [--ref <커밋>] [--carrier discourse|kinds|both]
+    python -X utf8 scripts/probe_layer2_discourse.py [--ref <커밋>] [--carrier discourse|kinds|structured|both]
                                                      [--repeat 2] [--model opus] --json <경로>
     python -X utf8 scripts/probe_layer2_discourse.py --from-json <경로>
 
@@ -39,6 +40,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import probe_layer2_kinds as kinds  # noqa: E402
 
 CASES = REPO_ROOT / "tests" / "fixtures" / "layer2-discourse" / "cases.jsonl"
+STRUCTURED = REPO_ROOT / "tests" / "fixtures" / "layer2-structured" / "cases.jsonl"
 TITLE = "# AI와 함께 일하는 팀 — 세미나 발표 원고"
 ORDER_SEED = 20261020        # 짝이 붙어 나오지 않게 섞는 순서 — 고정해야 회차끼리 같은 문서다
 
@@ -55,6 +57,19 @@ def document(cases: list[dict] | None = None) -> str:
     parts = [TITLE]
     for c in order:
         parts.append(f"## {c['heading']}\n\n{c['context']} {c['sentence']}".rstrip())
+    return "\n\n".join(parts) + "\n"
+
+
+def load_structured() -> list[dict]:
+    return [json.loads(l) for l in STRUCTURED.read_text(encoding="utf-8").splitlines() if l.strip()]
+
+
+def structured_document() -> str:
+    """사례마다 소제목과 목록 하나 · 개조식 문서에서만 결함인 꼴이라 `form: structured` 를 적는다(2026-12-23)."""
+    order = sorted(load_structured(), key=lambda c: c["id"])
+    random.Random(ORDER_SEED).shuffle(order)
+    parts = ["---\nform: structured\n---", "# 서비스 운영 안내", "## 운영 항목"]
+    parts += [f"{c['heading']}\n\n{c['body']}" for c in order]
     return "\n\n".join(parts) + "\n"
 
 
@@ -123,6 +138,9 @@ def call(rules: str, doc: str, model: str, timeout: float) -> dict:
 
 
 def score_run(run: dict, names: list[str]) -> dict:
+    if run["carrier"] == "structured":
+        cases = load_structured()
+        return score_discourse(cases, run["findings"], structured_document(), sorted({c["kind"] for c in cases}))
     if run["carrier"] == "discourse":
         return score_discourse(load_cases(), run["findings"], document(), names)
     doc = kinds.CARRIER.read_text(encoding="utf-8")
@@ -153,7 +171,7 @@ def report(out: dict) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ref", help="이 커밋의 규칙 글로 부른다(없으면 작업 트리)")
-    ap.add_argument("--carrier", choices=("discourse", "kinds", "both"), default="both")
+    ap.add_argument("--carrier", choices=("discourse", "kinds", "structured", "both"), default="both")
     ap.add_argument("--repeat", type=int, default=1)
     ap.add_argument("--model", default="opus")
     ap.add_argument("--timeout", type=float, default=600)
@@ -171,7 +189,8 @@ def main() -> None:
            "carrier_sha": kinds.carrier_sha(), "runs": []}
     for k in range(a.repeat):
         for name in carriers:
-            doc = document() if name == "discourse" else kinds.CARRIER.read_text(encoding="utf-8")
+            doc = (document() if name == "discourse" else structured_document() if name == "structured"
+                   else kinds.CARRIER.read_text(encoding="utf-8"))
             run = call(rules, doc, a.model, a.timeout)
             run.update({"carrier": name, "repeat": k + 1})
             out["runs"].append(run)
